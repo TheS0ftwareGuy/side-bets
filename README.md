@@ -10,6 +10,7 @@ Private prediction markets for you and your friends. Agree on the odds, bet pret
 | --- | --- |
 | `src/` | The app: `core.js` (game rules and math), `views.js` (screens), `cloud.js` (accounts, data, realtime, photos), `gate.js` (sign-in and invite pages), `group.js` (group admin page), styles and the HTML shell |
 | `supabase/schema.sql` | The whole database: tables, row-level security rules, server functions, storage buckets. Safe to re-run. |
+| `supabase/rocket.sql` | Update 2: Rocket League jackpots (cards, tournaments, hidden picks, results, server-side settling) and per-account settings. Run after `schema.sql`. Safe to re-run. |
 | `scripts/build.mjs` | Builds the static site into `dist/` |
 | `.github/workflows/` | Deploys to GitHub Pages on every push to `main`, and pings the database every 3 days so the free project never pauses |
 
@@ -32,4 +33,4 @@ The front page also has a demo mode with sample bets that needs no account.
 
 ## Changing the database
 
-Edit `supabase/schema.sql`, then paste it into the Supabase SQL editor and run it. It only adds or replaces what changed.
+Edit `supabase/schema.sql` (or `supabase/rocket.sql`), then paste it into the Supabase SQL editor and run it. It only adds or replaces what changed.
