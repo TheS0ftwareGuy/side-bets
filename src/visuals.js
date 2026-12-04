@@ -287,7 +287,7 @@
     el._fl = setTimeout(() => el.classList.remove('flash-up', 'flash-down'), 950);
   };
 
-  /* ---------- bet slip PNG ---------- */
+  /* ---------- bet slip (PNG preview, PDF download) ---------- */
   const FF = '"Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
   const font = (w, s) => `${w} ${s}px ${FF}`;
   const fmtN = n => Math.round(n).toLocaleString('en-US');
@@ -320,7 +320,8 @@
     ctx.fillStyle = fg; ctx.textBaseline = 'middle'; ctx.textAlign = 'left'; ctx.fillText(text, x + 18, y + 23); return w;
   };
 
-  SB.slip = async d => {
+  // k = pixel density: 1 for the on-screen preview, 2 for the crisp PDF. raw = return the canvas itself.
+  SB.slip = async (d, k = 1, raw = false) => {
     d = d || {};
     try { await Promise.all(['800 84px', '700 30px', '600 30px', '500 30px'].map(f => document.fonts.load(`${f} "Plus Jakarta Sans"`))); } catch (e) { /* system font */ }
     const W = 1080, cv = document.createElement('canvas'); cv.width = W; cv.height = 1350;
@@ -352,7 +353,7 @@
     ctx.font = font(500, 30); const crit = wrap(ctx, d.criteria || 'Both players agree on the outcome.', cw, 10);
     const footY = Math.max(ty + 1210 - 56, tearY + 124 + (crit.length - 1) * 42 + 96);
     const th = footY + 56 - ty, H = th + 140;
-    cv.height = H;
+    cv.width = W * k; cv.height = H * k; ctx.setTransform(k, 0, 0, k, 0, 0);
 
     // background
     ctx.fillStyle = '#063b2a'; ctx.fillRect(0, 0, W, H);
@@ -437,6 +438,47 @@
     ctx.strokeStyle = '#e6ece9'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(X0, footY - 52); ctx.lineTo(X0 + cw, footY - 52); ctx.stroke();
     ctx.font = font(700, 30); ctx.fillStyle = INK; ctx.fillText(fit(ctx, d.settleBy ? `Settles by ${d.settleBy}` : 'No settle date', cw * 0.62), X0, footY);
     if (d.stamp) { ctx.font = font(500, 26); ctx.fillStyle = MUT; ctx.textAlign = 'right'; ctx.fillText(fit(ctx, d.stamp, cw * 0.36), X0 + cw, footY); ctx.textAlign = 'left'; }
+    if (raw) return cv;
     return new Promise((res, rej) => cv.toBlob(b => (b ? res(b) : rej(new Error('Could not render slip'))), 'image/png'));
+  };
+
+  /* ---------- PDF: the slip as a one-page, ticket-sized document ---------- */
+  const enc = new TextEncoder();
+  const pdfText = t => { // UTF-16BE hex string, so any title (emoji included) survives in the PDF's properties
+    let h = 'FEFF';
+    for (const ch of String(t || '')) { const c = ch.codePointAt(0); const u = c > 0xffff ? [0xd800 + ((c - 0x10000) >> 10), 0xdc00 + ((c - 0x10000) & 0x3ff)] : [c]; for (const x of u) h += x.toString(16).padStart(4, '0').toUpperCase(); }
+    return '<' + h + '>';
+  };
+  const pdfDate = dt => { const p = n => String(n).padStart(2, '0'); return `(D:${dt.getUTCFullYear()}${p(dt.getUTCMonth() + 1)}${p(dt.getUTCDate())}${p(dt.getUTCHours())}${p(dt.getUTCMinutes())}${p(dt.getUTCSeconds())}Z)`; };
+  async function imageStream(cv) {
+    // lossless: raw RGB, zlib-compressed (PDF's FlateDecode). Falls back to a high-quality JPEG on older browsers.
+    if (typeof CompressionStream === 'function') {
+      try {
+        const { width: w, height: h } = cv, px = cv.getContext('2d').getImageData(0, 0, w, h).data, rgb = new Uint8Array(w * h * 3);
+        for (let i = 0, j = 0; i < px.length; i += 4, j += 3) { rgb[j] = px[i]; rgb[j + 1] = px[i + 1]; rgb[j + 2] = px[i + 2]; }
+        const data = new Uint8Array(await new Response(new Blob([rgb]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer());
+        return { data, filter: '/FlateDecode' };
+      } catch (e) { /* fall through to JPEG */ }
+    }
+    const jpg = await new Promise((res, rej) => cv.toBlob(b => (b ? res(b) : rej(new Error('Could not render slip'))), 'image/jpeg', 0.95));
+    return { data: new Uint8Array(await jpg.arrayBuffer()), filter: '/DCTDecode' };
+  }
+  SB.slipPdf = async d => {
+    const cv = await SB.slip(d, 2, true), img = await imageStream(cv);
+    const pw = +(cv.width / 4).toFixed(2), ph = +(cv.height / 4).toFixed(2); // 1080 px wide → 540 pt (7.5 in)
+    const parts = [], offs = []; let len = 0;
+    const put = x => { const b = typeof x === 'string' ? enc.encode(x) : x; parts.push(b); len += b.length; };
+    const obj = (n, body) => { offs[n] = len; put(`${n} 0 obj\n`); body(); put('\nendobj\n'); };
+    put('%PDF-1.4\n'); put(new Uint8Array([37, 0xe2, 0xe3, 0xcf, 0xd3, 10])); // binary marker line
+    const content = `q ${pw} 0 0 ${ph} 0 0 cm /Slip Do Q`;
+    obj(1, () => put('<< /Type /Catalog /Pages 2 0 R /ViewerPreferences << /DisplayDocTitle true >> >>'));
+    obj(2, () => put('<< /Type /Pages /Kids [3 0 R] /Count 1 >>'));
+    obj(3, () => put(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pw} ${ph}] /Resources << /XObject << /Slip 4 0 R >> >> /Contents 5 0 R >>`));
+    obj(4, () => { put(`<< /Type /XObject /Subtype /Image /Width ${cv.width} /Height ${cv.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter ${img.filter} /Length ${img.data.length} >>\nstream\n`); put(img.data); put('\nendstream'); });
+    obj(5, () => put(`<< /Length ${content.length} >>\nstream\n${content}\nendstream`));
+    obj(6, () => put(`<< /Title ${pdfText((d && d.title) || 'Bet slip')} /Subject ${pdfText('Side Bets slip')} /Creator (Side Bets) /Producer (Side Bets) /CreationDate ${pdfDate(new Date())} >>`));
+    const xref = len;
+    put(`xref\n0 7\n0000000000 65535 f \n${offs.slice(1).map(o => String(o).padStart(10, '0') + ' 00000 n \n').join('')}trailer\n<< /Size 7 /Root 1 0 R /Info 6 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+    return new Blob(parts, { type: 'application/pdf' });
   };
 })();

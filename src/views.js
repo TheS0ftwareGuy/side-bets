@@ -449,7 +449,7 @@ async function openSlip(m) {
     ${ts.length ? `<div class="fld"><label for="slSel">Slip for</label><select id="slSel" class="inp"><option value="">The market</option>${ts.map((t, i) => `<option value="${esc(t.id)}" ${i === 0 ? 'selected' : ''}>${esc(pname(t.yes))} Yes vs ${esc(pname(t.no))} No @ ${t.price}¢</option>`).join('')}</select></div>` : ''}
     <div class="lock" id="slWait">Printing your slip…</div>
     <img class="slipimg" id="slImg" alt="Bet slip for ${esc(m.title)}" hidden>
-    <div class="row2">${downloads ? '<button class="btn pri" id="slDl">Download PNG</button>' : ''}<button class="btn" id="slCp">Copy as text</button></div>
+    <div class="row2">${downloads ? '<button class="btn pri" id="slDl">Download PDF</button>' : ''}<button class="btn" id="slCp">Copy as text</button></div>
     <p class="note" style="margin:0">${downloads ? 'Drop it in the group chat as a receipt.' : 'Right-click or long-press the image to save it.'}</p>`, (b) => {
     const draw = async () => {
       b.querySelector('#slWait').hidden = false;
@@ -464,7 +464,7 @@ async function openSlip(m) {
     const sel = b.querySelector('#slSel');
     if (sel) sel.onchange = () => { cur = ts.find(t => t.id === sel.value) || null; draw(); };
     const dl = b.querySelector('#slDl');
-    if (dl) dl.onclick = async () => { if (!blob) return; try { await downloads.save({ filename: 'side-bets-slip.png', data: blob }); toast('Saved.'); } catch (e) { if (e && e.code === 'rate_limited') toast('One sec, a save is already open.'); else if (e && e.code !== 'declined') toast("Couldn't save here. Right-click the image instead."); } };
+    if (dl) dl.onclick = async () => { if (!blob) return; dl.disabled = true; dl.classList.add('busy'); try { const d = build(cur), name = 'side-bets-' + (String(d.title || 'slip').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48) || 'slip') + '.pdf'; await downloads.save({ filename: name, data: await SB.slipPdf(d) }); toast('Saved.'); } catch (e) { if (e && e.code === 'rate_limited') toast('One sec, a save is already open.'); else if (e && e.code !== 'declined') toast("Couldn't make the PDF here. Right-click the image to save it instead."); } finally { dl.disabled = false; dl.classList.remove('busy'); } };
     b.querySelector('#slCp').onclick = async () => { try { await navigator.clipboard.writeText(txt(cur)); toast('Copied.'); } catch (e) { toast("Your browser blocked copying here."); } };
     draw();
   });
