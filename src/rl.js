@@ -5,7 +5,10 @@ const RL_MODES = { '2v2': { name: '2v2', size: 2 }, '3v3': { name: '3v3', size: 
 const RL_SCHEDULE = [[20, 'extra'], [22, '2v2'], [0, '3v3'], [2, '2v2'], [3, 'heat'], [4, '3v3']];
 const RL_ROUNDS = ['Out in round 1', 'Out in round 2', 'Out in the quarterfinals', 'Out in the semifinals', 'Lose the final', 'Win it all'];
 const RL_SHORT = ['Round 1', 'Round 2', 'Quarters', 'Semis', 'Final', 'Win it all'];
-const RL_BASE = [1, 1.5, 2, 3, 4]; // × buy-in for rounds 1 through losing the final; winning it all takes the jackpot
+// If you're right you get your own 100 back plus a share of the PRIZE: the jackpot plus the 100 from everyone
+// who got it wrong (and any throw fines). People who called the same round split that round's share.
+// Only "Win it all" takes 100%, so something always rolls over unless someone calls the win.
+const RL_PCT = [0, 0.05, 0.15, 0.25, 0.5, 1];
 const RL_PRIOR = [0.3, 0.25, 0.2, 0.12, 0.07, 0.06];
 const RL_T = ['rl_cards', 'rl_tourneys', 'rl_picks', 'rl_reports'];
 
@@ -51,9 +54,10 @@ function rlUpcoming(mode, t0 = now(), hours = 40) {
 }
 
 // ---------- payouts ----------
-// fixed amounts for rounds 1 to losing the final. After 10 settled tournaments in a mode they follow
-// the group's record: rounds you reach a lot pay less, rare ones pay more (between the buy-in and double).
-function rlPays(mode, before) {
+// each round's share of the prize. After 10 settled tournaments in a mode the shares follow the group's record:
+// rounds you reach a lot get a smaller share, rare ones a bigger one (between half and double, never over 75%).
+// Round 1 is always just your money back, and winning it all always takes everything.
+function rlPcts(mode, before) {
   const key = 'rlp:' + mode + ':' + before;
   if (memo[key]) return memo[key];
   const cnt = [0, 0, 0, 0, 0, 0]; let n = 0;
@@ -62,12 +66,23 @@ function rlPays(mode, before) {
     const c = S.rl_cards[t.cardId]; if (!c || c.mode !== mode) continue;
     cnt[t.res.outcome]++; n++;
   }
-  const base = RL_BASE.map(m => Math.round(m * RL.BUY));
-  if (n < 10) return (memo[key] = { pays: base, adaptive: false, n });
+  if (n < 10) return (memo[key] = { pct: RL_PCT.slice(), adaptive: false, n });
   const k = 10;
-  const pays = base.map((b, i) => { const p = (cnt[i] + RL_PRIOR[i] * k) / (n + k); return clamp(Math.round(b * RL_PRIOR[i] / p / 10) * 10, RL.BUY, b * 2); });
-  return (memo[key] = { pays, adaptive: true, n, base });
+  const pct = RL_PCT.map((b, i) => {
+    if (i === 0 || i === 5) return b;
+    const p = (cnt[i] + RL_PRIOR[i] * k) / (n + k);
+    return Math.round(clamp(b * RL_PRIOR[i] / p, b / 2, Math.min(b * 2, 0.75)) * 100) / 100;
+  });
+  return (memo[key] = { pct, adaptive: true, n });
 }
+// what each person who called a round gets from a pot: their own 100 back plus an equal cut of that round's share
+function rlSplit(pot, nWin, pct) {
+  if (!nWin) return { each: 0, bonus: 0, prize: pot, left: pot };
+  const prize = Math.max(0, pot - nWin * RL.BUY);
+  const bonus = Math.floor(prize * pct / nWin);
+  return { each: RL.BUY + bonus, bonus, prize, left: pot - nWin * (RL.BUY + bonus) };
+}
+const pctStr = p => Math.round(p * 100) + '%';
 
 // a tiny seeded random number, so every phone draws the same raffle winner
 const seeded = s => { let h = 1779033703 ^ s.length; for (let i = 0; i < s.length; i++) { h = Math.imul(h ^ s.charCodeAt(i), 3432918353); h = (h << 13) | (h >>> 19); } return () => { h = Math.imul(h ^ (h >>> 16), 2246822507); h = Math.imul(h ^ (h >>> 13), 3266489909); return ((h ^= h >>> 16) >>> 0) / 4294967296; }; };
@@ -128,7 +143,7 @@ function rlState() {
     if (e.k === 'end') { if (C[e.x.id]) C[e.x.id].state = 'archived'; continue; }
     const t = e.x, cc = C[t.cardId], c = cc.c, res = t.res, pk = picks[t.id] || {}, rp = reps[t.id] || {};
     const users = Object.keys(pk);
-    const info = { t, id: t.id, kind: res.kind, outcome: res.outcome, at: res.at, picks: pk, reports: rp, jackBefore: cc.jack, pays: rlPays(c.mode, t.createdAt || t.startsAt).pays, pay: {}, bonus: {}, bounty: {}, fine: {}, net: {}, throwers: [], comeback: false, played: false, winners: [] };
+    const info = { t, id: t.id, kind: res.kind, outcome: res.outcome, at: res.at, picks: pk, reports: rp, jackBefore: cc.jack, pcts: rlPcts(c.mode, t.createdAt || t.startsAt).pct, pay: {}, bonus: {}, bounty: {}, fine: {}, net: {}, throwers: [], comeback: false, played: false, winners: [] };
     TT[t.id] = info; cc.last = info; cc.history.push(info);
     if (cc.won) cc.won = null;
     if (res.kind === 'void' || res.kind === 'none') { info.jackAfter = cc.jack; continue; }
@@ -147,25 +162,21 @@ function rlState() {
     info.pot = pot;
     const o = res.outcome, win = users.filter(u => pk[u] === o && !info.throwers.includes(u));
     info.winners = win;
-    if (o === 5) {
-      if (win.length) {
-        const share = Math.floor(pot / win.length);
-        win.forEach(u => { info.pay[u] = share; });
-        pot -= share * win.length;
-        cc.won = { kind: 'jackpot', users: win, amt: share * win.length, at: res.at, tid: t.id };
-        // any jackpot that's been up for grabs goes to whoever called the win
-        for (const k of Object.values(C)) {
-          if (k === cc || !live(k) || res.at < k.L + RL.GRABS) continue;
-          const s2 = Math.floor(k.jack / win.length);
-          win.forEach(u => { info.bounty[u] = (info.bounty[u] || 0) + s2; addEv(u, { t: res.at + 1, d: s2, kind: 'rl', label: 'Stole ' + rlLineupName(k.c, 3) + "'s jackpot", cid: k.id }); });
-          k.won = { kind: 'bounty', users: win, amt: s2 * win.length, at: res.at, by: cc.id };
-          k.jack -= s2 * win.length; k.since = 0;
-        }
+    const sp = rlSplit(pot, win.length, info.pcts[o]);
+    info.prize = sp.prize; info.pct = info.pcts[o]; info.cut = sp.bonus;
+    // a comeback tournament: the bank matches everyone's winnings (on top, so the pot math doesn't change)
+    win.forEach(u => { info.pay[u] = sp.each; if (info.comeback && o !== 5) info.bonus[u] = sp.bonus; });
+    pot = sp.left;
+    if (o === 5 && win.length) {
+      cc.won = { kind: 'jackpot', users: win, amt: sp.each * win.length, at: res.at, tid: t.id };
+      // any jackpot that's been up for grabs goes to whoever called the win
+      for (const k of Object.values(C)) {
+        if (k === cc || !live(k) || res.at < k.L + RL.GRABS) continue;
+        const s2 = Math.floor(k.jack / win.length);
+        win.forEach(u => { info.bounty[u] = (info.bounty[u] || 0) + s2; addEv(u, { t: res.at + 1, d: s2, kind: 'rl', label: 'Stole ' + rlLineupName(k.c, 3) + "'s jackpot", cid: k.id }); });
+        k.won = { kind: 'bounty', users: win, amt: s2 * win.length, at: res.at, by: cc.id };
+        k.jack -= s2 * win.length; k.since = 0;
       }
-    } else {
-      const each = win.length ? Math.min(info.pays[o], Math.floor(pot / win.length)) : 0;
-      win.forEach(u => { info.pay[u] = each; if (info.comeback) info.bonus[u] = info.pays[o]; });
-      pot -= each * win.length;
     }
     cc.jack = pot; info.jackAfter = pot;
     for (const u of new Set([...users, ...info.throwers])) {

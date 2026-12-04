@@ -98,7 +98,7 @@ function openTour(steps, start = 0, o = {}) {
   const go = (k, dir = 1) => {
     i = Math.max(0, Math.min(steps.length - 1, k));
     const g = steps[i];
-    stage.innerHTML = `<div class="gd-step ${dir < 0 ? 'back' : ''}"><div class="gd-vis">${g.vis()}</div><span class="gd-kick">${esc(o.kicker || 'How it works')}</span><h2 id="gdT">${esc(g.title)}</h2><div class="gd-body">${g.body()}</div></div>`;
+    stage.innerHTML = `<div class="gd-step ${dir < 0 ? 'gd-rev' : ''}"><div class="gd-vis">${g.vis()}</div><span class="gd-kick">${esc(o.kicker || 'How it works')}</span><h2 id="gdT">${esc(g.title)}</h2><div class="gd-body">${g.body()}</div></div>`;
     if (g.mount) g.mount(stage);
     $$('.gd-dots [data-gi]', sc).forEach((b, k) => { b.setAttribute('aria-selected', k === i); b.classList.toggle('done', k < i); });
     sc.querySelector('#gdN').textContent = `${i + 1} / ${steps.length}`;

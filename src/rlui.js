@@ -6,7 +6,11 @@ const rlBadgeHTML = u => rlBadges(u).map(b => b.kind === 'throw' ? '<span class=
 const rlWho = u => `${avatar(u, 'sm')}<b>${esc(u === S.me ? 'You' : pname(u))}</b>${rlBadgeHTML(u)}`;
 const rlWonWho = w => w.users.map(u => u === S.me ? 'You' : pname(u)).join(' & ');
 const rlTourTitle = (cc, t) => `${rlTitle(cc.c.mode, cc.c.size, t.startsAt)} · ${clockStr(t.startsAt)}`;
-const rlPayNow = cc => rlPays(cc.c.mode, now());
+const rlPctNow = cc => rlPcts(cc.c.mode, now());
+const rlIsComeback = (cc, t) => !!cc.lastPlay && ((t && (t.createdAt || t.startsAt)) || now()) - cc.lastPlay >= RL.COMEBACK;
+// before picks are revealed: what calling round i would add if everyone in the lineup picks and you're the only one right
+const rlEst = (cc, i, pct) => rlSplit(cc.jack + cc.c.lineup.length * RL.BUY, 1, pct[i]).bonus;
+const PRIZE_NOTE = `The prize is the jackpot plus the ${RL.BUY} from everyone who gets it wrong. Call it right and you get your own ${RL.BUY} back plus your round's share; if others called the same round, you split that share. Only Win it all takes everything, so the rest rolls over.`;
 
 // ---------- the card on the Markets page ----------
 function rlStatus(cc) {
@@ -26,7 +30,7 @@ const rlResultWord = info => info.kind === 'void' ? 'nobody picked' : info.kind 
 function rlChips(cc) {
   const out = [];
   if (cc.grabs) out.push(`<span class="rlchip grab" title="Untouched for 30 days. Any lineup that calls a win steals it. Play a tournament to defend it.">Up for grabs</span>`);
-  else if (cc.comebackNext && !cc.open) out.push(`<span class="rlchip back" title="It's been 2 weeks. The next tournament pays double on every fixed pick.">Comeback ×2</span>`);
+  else if (cc.comebackNext && !cc.open) out.push(`<span class="rlchip back" title="It's been 2 weeks. In the next tournament, the bank matches everyone's winnings.">Comeback ×2</span>`);
   else if (cc.dusty) out.push(`<span class="rlchip dust" title="Nobody's played this for a week.">Collecting dust</span>`);
   if (cc.c.move) out.push('<span class="rlchip mv">Move requested</span>');
   return out.join('');
@@ -58,7 +62,7 @@ function renderRl(v) {
     mounted = 'rl:' + cc.id;
     v.innerHTML = `<div class="wrap"><a class="back" href="#markets">← All markets</a><div id="rlHero"></div>
       <div class="dgrid"><div class="dmain"><div id="rlNow"></div><div id="rlHist"></div></div>
-      <aside class="dside"><div id="rlPays"></div><div id="rlMove"></div><div class="box rlhow"><h3>How it works</h3><p class="note" style="margin:0 0 10px">One secret pick each, ${RL.BUY} coins in. Bets close 5 minutes before the start. Safe picks pay a little, calling the win takes the whole jackpot.</p><button type="button" class="btn" style="width:100%" data-act="rl-how">See the walkthrough</button></div></aside></div></div>`;
+      <aside class="dside"><div id="rlPays"></div><div id="rlMove"></div><div class="box rlhow"><h3>How it works</h3><p class="note" style="margin:0 0 10px">One secret pick each, ${RL.BUY} coins in. Bets close 5 minutes before the start. Call it right and you get your ${RL.BUY} back plus a share of the prize; calling the win takes everything.</p><button type="button" class="btn" style="width:100%" data-act="rl-how">See the walkthrough</button></div></aside></div></div>`;
     window.scrollTo(0, 0);
   }
   const minute = Math.floor(now() / 30000);
@@ -121,20 +125,23 @@ const rlChosenAt = root => {
   return +el.dataset.at;
 };
 function rlOpenHTML(cc, t) {
-  const mine = rlIn(cc), my = rlMyPick(t), pays = rlPayNow(cc).pays, x2 = cc.comebackNext ? 2 : 1;
+  const mine = rlIn(cc), my = rlMyPick(t), pct = rlPcts(cc.c.mode, t.createdAt || t.startsAt).pct, cb = rlIsComeback(cc, t);
   return `<div class="box rlnow rlopen"><div class="rlnh"><div><span class="gd-kick">Picks are open</span><h3>${esc(rlTourTitle(cc, t))}</h3></div><div class="rlclock"><small>Bets close in</small><b class="cd num" data-until="${t.startsAt - RL.CLOSE}">${until(t.startsAt - RL.CLOSE)}</b></div></div>
-    ${cc.comebackNext ? '<p class="rlnote back">Comeback tournament: every fixed pick pays double tonight, on the bank.</p>' : ''}
-    <div class="rlpicks${mine ? '' : ' ro'}">${RL_ROUNDS.map((l, i) => `<button type="button" class="rlpick${i === 5 ? ' jp' : ''}" data-act="rl-pick" data-tid="${esc(t.id)}" data-p="${i}" aria-pressed="${my === i}" ${mine ? '' : 'disabled'}><span>${l}</span><b class="num">${i === 5 ? fmtC(cc.jack) + '+' : fmtC(pays[i] * x2)}</b><small>${i === 5 ? 'the whole jackpot' : 'coins'}</small></button>`).join('')}</div>
+    ${cb ? '<p class="rlnote back">Comeback tournament: whatever you win this time, the bank matches it (Win it all excluded).</p>' : ''}
+    <div class="rlpicks${mine ? '' : ' ro'}">${RL_ROUNDS.map((l, i) => `<button type="button" class="rlpick${i === 5 ? ' jp' : ''}" data-act="rl-pick" data-tid="${esc(t.id)}" data-p="${i}" aria-pressed="${my === i}" ${mine ? '' : 'disabled'}><span>${l}</span><b class="num">${i === 0 ? 'Money back' : '≈ +' + fmtC(rlEst(cc, i, pct) * (cb && i !== 5 ? 2 : 1))}</b><small>${i === 0 ? `your ${RL.BUY}, nothing extra` : i === 5 ? 'your 100 back + the whole prize' : `100 back + ${pctStr(pct[i])} of the prize`}</small></button>`).join('')}</div>
+    <p class="fhint">${PRIZE_NOTE} The ≈ amounts assume everyone picks and you're the only one right.</p>
     <p class="note" style="margin:12px 0 0">${mine ? (my == null ? `Pick one. It costs ${RL.BUY} coins and stays hidden until bets close.` : `You picked <b>${esc(RL_ROUNDS[my])}</b>. You can change it until bets close. <button type="button" class="lnk" data-act="rl-unpick" data-tid="${esc(t.id)}">Take my pick back</button>`) : `Only ${esc(rlLineupName(cc.c))} can pick. Everyone's picks show up when bets close.`}</p>
     ${mine ? `<div class="rlfoot"><span class="muted">Everyone's picks are revealed together at ${clockStr(t.startsAt - RL.CLOSE)}.</span><button type="button" class="lnk danger" data-act="rl-cancel" data-tid="${esc(t.id)}">Call it off</button></div>` : ''}</div>`;
 }
 function rlRevealGrid(t, cc, info) {
   const pk = rlState().picks[t.id] || {}, seen = ls.get('rlrev:' + t.id, 0);
+  const pct = rlPcts(cc.c.mode, t.createdAt || t.startsAt).pct, pot = cc.jack + Object.keys(pk).length * RL.BUY, cb = rlIsComeback(cc, t);
+  const ifEnds = i => { const n = Object.keys(pk).filter(u => pk[u] === i).length; if (!n) return 'rolls over'; if (i === 0) return 'money back'; const b = rlSplit(pot, n, pct[i]).bonus * (cb && i !== 5 ? 2 : 1); return `+${fmtC(b)}${n > 1 ? ' each' : ''}`; };
   const anim = !seen && !t.res;
   if (anim) ls.set('rlrev:' + t.id, now());
   const o = info && info.played && info.kind !== 'stalemate' ? info.outcome : null;
   let k = 0;
-  return `<div class="rlreveal${anim ? ' flip' : ''}">${RL_SHORT.map((l, i) => { const us = Object.keys(pk).filter(u => pk[u] === i); return `<div class="rlrv${us.length ? ' has' : ''}${o === i ? ' hit' : ''}" style="--d:${(us.length ? k++ : 0) * 0.18}s"><span>${l}</span><div class="rlrv-f">${us.map(u => avatar(u)).join('') || '<i>—</i>'}</div></div>`; }).join('')}</div>`;
+  return `<div class="rlreveal${anim ? ' flip' : ''}">${RL_SHORT.map((l, i) => { const us = Object.keys(pk).filter(u => pk[u] === i); return `<div class="rlrv${us.length ? ' has' : ''}${o === i ? ' hit' : ''}" style="--d:${(us.length ? k++ : 0) * 0.18}s"><span>${l}</span><div class="rlrv-f">${us.map(u => avatar(u)).join('') || '<i>—</i>'}</div>${t.res ? '' : `<small class="rlrv-p">${ifEnds(i)}</small>`}</div>`; }).join('')}</div>${t.res ? '' : '<p class="fhint">What each round pays if it ends there, with these picks.</p>'}`;
 }
 function rlLiveHTML(cc, t) {
   const mine = rlIn(cc), ph = rlPhase(t), ck = rlCheck(t), my = rlMyReport(t), rp = rlState().reps[t.id] || {};
@@ -169,10 +176,16 @@ function rlLastHTML(cc, info) {
     rows.push(`<div class="rlrow${hit ? ' hit' : ''}"><span class="rlperson">${rlWho(u)}</span><span class="rlp">${p == null ? 'no pick' : esc(RL_SHORT[p])}${info.throwers.includes(u) ? ' · <b class="dn">caught throwing</b>' : ''}</span><b class="num ${d > 0 ? 'up' : d < 0 ? 'dn' : ''}">${sgn(d)}${info.bonus[u] ? ' <small>incl. comeback</small>' : ''}</b></div>`);
     if (info.bounty[u]) rows.push(`<div class="rlrow hit"><span class="rlperson">${rlWho(u)}</span><span class="rlp">up-for-grabs bounty</span><b class="num up">+${fmtC(info.bounty[u])}</b></div>`);
   }
-  const rolled = info.jackAfter;
-  return `<div class="box rlnow rllast"><span class="gd-kick">Last tournament</span><h3>${esc(RL_ROUNDS[info.outcome])}</h3><p class="muted" style="margin:0 0 10px">${esc(rlTourTitle(cc, t))}${info.kind === 'grace' ? ' · settled on the answers that were in' : ''}</p>
+  const rolled = info.jackAfter, o = info.outcome, nw = info.winners.length, wrong = Object.keys(info.picks).length - nw;
+  const names = info.winners.map(u => u === S.me ? 'you' : pname(u)).join(' & ');
+  const math = `Pot ${fmtC(info.pot)}: jackpot ${fmtC(info.jackBefore)} + ${Object.keys(info.picks).length} × ${RL.BUY}${info.throwers.length ? ' + ' + fmtC(info.throwers.length * RL.BUY) + ' in fines' : ''}. `
+    + (!nw ? `Nobody called ${RL_ROUNDS[o].toLowerCase()}, so it all rolled over.`
+      : o === 0 ? `Round 1 is money back, so ${esc(names)} got ${nw > 1 ? 'their' : 'the'} ${RL.BUY} back and the rest rolled over.`
+      : `The prize was ${fmtC(info.prize)} (jackpot + ${wrong} wrong ${wrong === 1 ? 'pick' : 'picks'}${info.throwers.length ? ' + fines' : ''}). ${esc(RL_ROUNDS[o])} pays ${o === 5 ? 'the whole prize' : pctStr(info.pct) + ' of it'}${nw > 1 ? `, split ${nw} ways` : ''}: ${esc(names)} got ${RL.BUY} back + ${fmtC(info.cut)}${nw > 1 ? ' each' : ''}${Object.keys(info.bonus).length ? ', and the bank matched it for the comeback' : ''}.`);
+  return `<div class="box rlnow rllast"><span class="gd-kick">Last tournament</span><h3>${esc(RL_ROUNDS[o])}</h3><p class="muted" style="margin:0 0 10px">${esc(rlTourTitle(cc, t))}${info.kind === 'grace' ? ' · settled on the answers that were in' : ''}</p>
     <div class="rlrows">${rows.join('')}</div>
-    <p class="note" style="margin:10px 0 0">${info.outcome === 5 && info.winners.length ? 'Jackpot cleared.' : `${fmtC(rolled)} ${info.winners.length ? 'left in' : 'rolled over into'} the jackpot.`}</p>
+    <p class="note rlmath">${math}</p>
+    <p class="note" style="margin:6px 0 0">${o === 5 && nw ? 'Jackpot cleared.' : `<b>${fmtC(rolled)}</b> ${nw ? 'left in' : 'rolled over into'} the jackpot.`}</p>
     <button type="button" class="lnk" data-act="rl-share" data-tid="${esc(t.id)}">Share the picks</button></div>`;
 }
 function rlHistHTML(cc) {
@@ -188,9 +201,10 @@ function rlHistHTML(cc) {
   return `<div class="box"><h3>History</h3><div class="rlhist">${items.slice(0, 40).map(x => x.html).join('')}</div></div>`;
 }
 function rlPaysHTML(cc) {
-  const p = rlPayNow(cc), x2 = cc.comebackNext && cc.state === 'active' ? 2 : 1;
-  return `<div class="box"><h3>What each pick pays</h3><div class="rlladder">${RL_ROUNDS.map((l, i) => `<div class="${i === 5 ? 'jp' : ''}"><span>${l}</span><i style="--w:${i === 5 ? 100 : Math.round(p.pays[i] / (p.pays[4] || 400) * 70)}%"></i><b class="num">${i === 5 ? fmtC(cc.jack) + (cc.state === 'active' ? '+' : '') : fmtC(p.pays[i] * x2)}</b></div>`).join('')}</div>
-    <p class="note" style="margin:10px 0 0">${p.adaptive ? `Adjusted to your record after ${p.n} ${esc(rlModeName(cc.c.mode))} tournaments: rounds you reach a lot pay less, rare ones pay more.` : `For a ${RL.BUY}-coin pick. After 10 ${esc(rlModeName(cc.c.mode))} tournaments these adjust to how often you actually reach each round.`}${x2 > 1 ? ' Doubled for the comeback tournament.' : ''} Everyone who's right gets the fixed amount; a jackpot hit is split.</p></div>`;
+  const p = rlPctNow(cc), cb = cc.state === 'active' && (cc.open ? rlIsComeback(cc, cc.open) : cc.comebackNext);
+  return `<div class="box"><h3>What each pick pays</h3><div class="rlladder">${RL_ROUNDS.map((l, i) => `<div class="${i === 5 ? 'jp' : ''}"><span>${l}</span><i style="--w:${Math.max(3, p.pct[i] * 100)}%"></i><b class="num">${i === 0 ? '100 back' : i === 5 ? 'Everything' : '100 + ' + pctStr(p.pct[i])}</b><small class="num">${i === 0 ? '±0' : cc.state === 'active' ? '≈ +' + fmtC(rlEst(cc, i, p.pct) * (cb && i !== 5 ? 2 : 1)) : ''}</small></div>`).join('')}</div>
+    <p class="note" style="margin:10px 0 0">${PRIZE_NOTE}</p>
+    <p class="note" style="margin:6px 0 0">${cc.state === 'active' ? `≈ amounts are for now (jackpot ${fmtC(cc.jack)}), if everyone picks and you're the only one right. ` : ''}${p.adaptive ? `The shares follow your record after ${p.n} ${esc(rlModeName(cc.c.mode))} tournaments: rounds you reach a lot get a smaller share, rare ones a bigger one.` : `After 10 ${esc(rlModeName(cc.c.mode))} tournaments, the shares follow how often you actually reach each round.`}${cb ? ' Comeback: the bank matches what you win this time.' : ''}</p></div>`;
 }
 function rlMovePending(cc) {
   const mv = cc.c.move, to = rlState().C[mv.to], req = cc.c.lineup.filter(u => P(u) && !P(u).gone), wait = req.filter(u => !mv.yes.includes(u));
@@ -361,18 +375,18 @@ const RL_GUIDE = [
   { id: 'pick', title: 'Make one secret pick',
     vis: () => `<div class="rlg-picks">${RL_SHORT.map((l, i) => `<span class="${i === 3 ? 'on' : ''}">${l}</span>`).join('')}</div><div class="rlg-lock">🔒 ${RL.BUY} coins in · hidden until bets close</div>`,
     body: () => `<p>Everyone playing puts in <b>${RL.BUY} coins</b> and picks <b>one</b> round: how far you think the team gets. You can change it until bets close, <b>5 minutes before the start</b>.</p><p>Then every pick flips over at once. Only the people playing can pick.</p>` },
-  { id: 'pays', title: 'Safe picks pay a little. The win takes it all',
-    vis: () => `<div class="rlladder big">${RL_ROUNDS.map((l, i) => `<div class="${i === 5 ? 'jp' : ''}"><span>${l}</span><i style="--w:${i === 5 ? 100 : [25, 37, 50, 75, 95][i]}%"></i><b class="num">${i === 5 ? 'Jackpot' : fmtC(RL_BASE[i] * RL.BUY)}</b></div>`).join('')}</div>`,
-    body: () => `<p>Call it right and you get the amount next to your pick, paid from the pot. Everyone who's right gets it. <b>Win it all</b> takes the <b>whole jackpot</b> (split if more than one of you called it).</p><p>After 10 tournaments in a mode, the amounts follow your real record: rounds you reach a lot pay less, rare ones pay more.</p>` },
+  { id: 'pays', title: 'Your 100 back, plus a share of the prize',
+    vis: () => `<div class="rlladder big">${RL_ROUNDS.map((l, i) => `<div class="${i === 5 ? 'jp' : ''}"><span>${l}</span><i style="--w:${Math.max(3, RL_PCT[i] * 100)}%"></i><b class="num">${i === 0 ? '100 back' : i === 5 ? 'Everything' : '100 + ' + pctStr(RL_PCT[i])}</b></div>`).join('')}</div>`,
+    body: () => `<p>The <b>prize</b> is the jackpot plus the ${RL.BUY} from everyone who got it wrong. Call it right and you get <b>your own ${RL.BUY} back plus your round's share</b> of the prize. Round 1 is just your money back; <b>Win it all takes the whole thing</b>.</p><p>If two of you called the same round, you split its share. Only Win it all can empty the pot, so the math always works and the rest rolls over. After 10 tournaments in a mode, the shares follow your real record.</p>` },
   { id: 'roll', title: 'Whatever nobody wins rolls over',
-    vis: () => `<div class="rlg-roll"><div><small>Tournament 1</small><b class="num">300</b><span>Out in round 2 · +150</span></div><i>→</i><div><small>Tournament 2</small><b class="num">450</b><span>Quarters · +200</span></div><i>→</i><div class="jp"><small>Tournament 3</small><b class="num">550</b><span>Won it all 🏆</span></div></div>`,
-    body: () => `<p>The pot is the jackpot plus everyone's ${RL.BUY}. Payouts come out of it and the rest <b>carries over</b>, so the jackpot grows until someone calls the win.</p><p>In this example: 3 players, 100 each. Round 2 pays 150 and 150 rolls over. Next time the pot is 450, quarters pays 200 and 250 rolls over. Then they win it, and whoever called it takes all 550.</p>` },
+    vis: () => { const a = rlSplit(300, 1, RL_PCT[1]), b = rlSplit(a.left + 300, 1, RL_PCT[2]), c = rlSplit(b.left + 300, 1, RL_PCT[5]); return `<div class="rlg-roll"><div><small>Tournament 1 · pot 300</small><b class="num">+${a.bonus}</b><span>Round 2 called · ${a.left} rolls</span></div><i>→</i><div><small>Tournament 2 · pot ${a.left + 300}</small><b class="num">+${b.bonus}</b><span>Quarters called · ${b.left} rolls</span></div><i>→</i><div class="jp"><small>Tournament 3 · pot ${b.left + 300}</small><b class="num">+${c.bonus}</b><span>Won it all 🏆 takes ${b.left + 300}</span></div></div>`; },
+    body: () => { const a = rlSplit(300, 1, RL_PCT[1]), b = rlSplit(a.left + 300, 1, RL_PCT[2]); return `<p>The pot is the jackpot plus everyone's ${RL.BUY}. Payouts come out of it and the rest <b>carries over</b>, so the jackpot grows until someone calls the win.</p><p>Example with 3 players: the first pot is 300. Out in round 2: the person who called it gets their 100 back + 5% of the 200 prize (+${a.bonus}), and ${a.left} rolls over. Next pot: ${a.left + 300}. Out in the quarters: 100 back + 15% of ${b.prize} (+${b.bonus}), and ${b.left} rolls over. Then they win it, and whoever called it takes all ${b.left + 300}.</p>`; } },
   { id: 'settle', title: 'An hour on the clock, then settle up',
     vis: () => `<div class="rlg-set"><div class="rltimer" style="--f:.62"><svg viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="19"/><circle class="arc" cx="22" cy="22" r="19" pathLength="1"/></svg><b class="num">22:48</b></div><div class="rlg-ans"><span>${rlgAv('You', GC.you)} Semis ✓</span><span>${rlgAv('Jordan', GC.jo)} Semis ✓</span><span>${rlgAv('Maya', GC.ava)} Semis ✓</span><b>Answers match: paid</b></div></div>`,
     body: () => `<p>A one-hour timer starts with the tournament. When you're knocked out or win, everyone playing enters how far you got. <b>When the answers match, it pays out right away.</b> If someone never answers, the answers that are in count 30 minutes after the timer ends.</p><p><b>No throwing:</b> if two people call a throw on the same player, their pick is cancelled, they pay a ${RL.BUY}-coin fine into the jackpot and get 🚫 Caught throwing for a week. In a 2-person lineup the accused has to own up; if they deny it, the tournament is called off, everyone gets their ${RL.BUY} back, and both get a 48-hour 2v2 timeout and 🫠 Trust issues.</p>` },
   { id: 'idle', title: "If the jackpot just sits there",
-    vis: () => `<div class="rlg-idle"><div><b>7 days</b><span>Collecting dust</span></div><div><b>14 days</b><span>Comeback: fixed picks pay ×2</span></div><div><b>30 days</b><span>Up for grabs</span></div><div><b>60 days</b><span>Raffle</span></div></div>`,
-    body: () => `<p>After <b>7 days</b> the card gets dusty. At <b>14</b>, the next tournament is a <b>Comeback</b>: fixed picks pay double, on the bank. At <b>30</b> it's <b>up for grabs</b>: any other lineup that calls a win steals it, unless you play first to defend it. At <b>60</b> it's <b>raffled</b>: one ticket for every tournament you played on it.</p><p>You can also <b>move</b> a jackpot to another lineup that shares a player, if everyone on the card says yes. When a jackpot is won, the players choose <b>Run it back</b> or <b>End it</b>.</p>` }
+    vis: () => `<div class="rlg-idle"><div><b>7 days</b><span>Collecting dust</span></div><div><b>14 days</b><span>Comeback: the bank matches winnings</span></div><div><b>30 days</b><span>Up for grabs</span></div><div><b>60 days</b><span>Raffle</span></div></div>`,
+    body: () => `<p>After <b>7 days</b> the card gets dusty. At <b>14</b>, the next tournament is a <b>Comeback</b>: whatever anyone wins, the bank matches it. At <b>30</b> it's <b>up for grabs</b>: any other lineup that calls a win steals it, unless you play first to defend it. At <b>60</b> it's <b>raffled</b>: one ticket for every tournament you played on it.</p><p>You can also <b>move</b> a jackpot to another lineup that shares a player, if everyone on the card says yes. When a jackpot is won, the players choose <b>Run it back</b> or <b>End it</b>.</p>` }
 ];
 function openRlGuide(o = {}) {
   markSeen('rlguide');
