@@ -1,0 +1,16 @@
+name: Keep the database awake
+# Free Supabase projects pause after a week without traffic. This pings it every 3 days.
+on:
+  schedule:
+    - cron: '17 9 */3 * *'
+  workflow_dispatch:
+permissions: {}
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping Supabase
+        run: |
+          curl -fsS -X POST "https://gvwimdxcjgblkmtzftwt.supabase.co/rest/v1/rpc/ping" \
+            -H "apikey: sb_publishable_3kwI6RHz6m909fPtH8aMaQ_9PE5M8Z0" \
+            -H "Content-Type: application/json" -d '{}'
