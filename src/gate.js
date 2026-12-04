@@ -28,7 +28,7 @@ function gateShell() {
       <section class="gcard" id="gCard" aria-live="polite"></section>
     </div>
     <div class="ticker gtick" aria-hidden="true"><span class="live"><i></i><span>Live</span></span><div class="track"><div class="run" style="animation-duration:70s"><div class="tseg">${tape}</div><div class="tseg">${tape}</div></div></div></div>
-    <footer class="gfoot"><span>Pretend coins. Real ice cream.</span><button type="button" class="lnk" data-act="privacy">Privacy and house rules</button></footer>`;
+    <footer class="gfoot"><span>Pretend coins. Real ice cream.</span><button type="button" class="lnk" data-act="guide">How it works</button><button type="button" class="lnk" data-act="privacy">Privacy and house rules</button></footer>`;
 }
 function showGate(mode) {
   stopStorm();
@@ -178,6 +178,7 @@ document.addEventListener('click', async e => {
   if (a.dataset.act === 'demo') { S.demo = true; hideGate(); loadDemo(); }
   else if (a.dataset.act === 'signout-now') signOut();
   else if (a.dataset.act === 'privacy') openPrivacy();
+  else if (a.dataset.act === 'guide' && S.gate) openGuide(0);
 });
 
 function openPrivacy() {

@@ -238,7 +238,7 @@ function openCreate(preset = {}) {
   const pick = (k, label, sub, av) => `<button type="button" class="tgt" data-k="${esc(k)}" aria-pressed="false">${av}<span><b>${label}</b><small>${sub}</small></span></button>`;
   const globeAv = '<span class="av" style="background:linear-gradient(135deg,#3d6bff,#9b51e0)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/></svg></span>';
   const openAv = '<span class="av" style="background:var(--panel);color:var(--muted);box-shadow:inset 0 0 0 2px var(--line)">?</span>';
-  const scopeField = `<div class="fld"><span class="lbl">Who's it for?</span>${os.length > 6 ? `<label class="sbox tsearch"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input id="nFind" type="search" placeholder="Find a friend" aria-label="Find a friend" autocomplete="off"></label>` : ''}<div class="tgts${os.length > 6 ? ' many' : ''}" id="nTgt">${os.length > 6 ? `${pick('open', 'Open challenge', '1v1 · first friend to accept', openAv)}${pick('global', 'Everyone', 'All players see it and can bet', globeAv)}` : ''}${os.map(u => pick('u:' + u, esc(pname(u)) + testTag(u), '1v1 · only you two see it', avatar(u))).join('')}${os.length > 6 ? '' : `${pick('open', 'Open challenge', '1v1 · first friend to accept', openAv)}${pick('global', 'Everyone', 'All players see it and can bet', globeAv)}`}</div></div>`;
+  const scopeField = `<div class="fld"><span class="lbl">Who's it for?</span>${os.length > 6 ? `<label class="sbox tsearch"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input id="nFind" type="search" placeholder="Find a friend" aria-label="Find a friend" autocomplete="off"></label>` : ''}<div class="tgts${os.length > 6 ? ' many' : ''}" id="nTgt">${os.length > 6 ? `${pick('open', 'Open challenge', '1v1 · first friend to accept', openAv)}${pick('global', 'Everyone', 'All players see it and can bet', globeAv)}` : ''}${os.map(u => pick('u:' + u, esc(pname(u)) + testTag(u), '1v1 · only you two see it', avatar(u))).join('')}${os.length > 6 ? '' : `${pick('open', 'Open challenge', '1v1 · first friend to accept', openAv)}${pick('global', 'Everyone', 'All players see it and can bet', globeAv)}`}</div><p class="fhint tgthint" id="nTgtHint" aria-live="polite">Pick a friend for a private 1v1, or Everyone so the whole group can bet. <button type="button" class="lnk" data-act="guide" data-step="kinds">What's the difference?</button></p></div>`;
   const oppField = '';
   const def = localISO(now() + 90 * DAY);
   sheet('New market', `
@@ -254,7 +254,7 @@ function openCreate(preset = {}) {
     <div class="fld"><label for="nNote">Note to your friend <span class="muted">(optional)</span></label><input id="nNote" class="inp" maxlength="140" placeholder="Easy money for one of us"></div>
     <button class="btn pri" id="nGo">Propose market</button>`, (b, close) => {
     let type = 'binary', cat = 'World', target = preset.target || '';
-    const setTarget = k => { target = k; $$('#nTgt [data-k]', b).forEach(x => x.setAttribute('aria-pressed', x.dataset.k === k)); };
+    const setTarget = k => { target = k; $$('#nTgt [data-k]', b).forEach(x => x.setAttribute('aria-pressed', x.dataset.k === k)); const h = b.querySelector('#nTgtHint'); if (h && k) h.innerHTML = tgtHint(k); };
     if (target) setTarget(target);
     b.querySelector('#nTgt').onclick = e => { const t = e.target.closest('[data-k]'); if (t) setTarget(t.dataset.k); };
     const nf = b.querySelector('#nFind');
@@ -395,6 +395,7 @@ function openOnboard() {
   const pfp = () => `<div class="pfpav">${me ? avatar(S.me, 'xl') : '<span class="av xl" style="background:' + col0 + '">?</span>'}<label class="pfcam" for="oFile" aria-label="Change photo"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></label></div><div class="pfpt"><b>Profile photo</b><small>${S.as ? 'For ' + esc(pname(S.as)) + ', the test player.' : 'Shows on the scoreboard, cards and chat.'}</small><div class="row"><label class="btn sm" for="oFile">${avUrl(S.me) ? 'Change' : 'Upload'}</label>${avUrl(S.me) ? '<button type="button" class="btn sm ghost" id="oRm">Remove</button>' : ''}</div></div>`;
   const account = S.live ? `<div class="tsec acct"><h3>Account</h3><p class="note" style="margin:0 0 10px">Signed in as <b>${esc(S.email)}</b>${keepLoggedIn() ? '' : ' until you close this tab'}.</p>
       <details class="pwchg"><summary>Change password</summary><div class="fld"><label for="oPw">New password</label><input id="oPw" class="inp" type="password" autocomplete="new-password" minlength="8"></div><button type="button" class="btn sm" id="oPwGo">Save password</button></details>
+      <button type="button" class="btn wide" data-act="guide" data-close>How Side Bets works</button>
       <div class="row2"><a class="btn" href="#group" data-close>Group settings</a><button type="button" class="btn ghost" data-act="signout">Sign out</button></div>
       <button type="button" class="lnk danger" id="oDel">Delete my account</button></div>`
     : `<div class="tsec acct"><h3>This is the demo</h3><p class="note" style="margin:0 0 10px">Nothing here is saved. Make an account to bet with your real friends.</p><button type="button" class="btn pri" data-act="exit-demo">Make an account</button></div>`;
@@ -838,7 +839,7 @@ function mountMarket(v, m) {
       <section class="blk"><h2>Trash talk</h2><div class="thread" id="dThread"></div>
         <form class="compose" id="compose"><input class="inp" id="cIn" maxlength="600" placeholder="${esc(TAUNTS[Math.floor(Math.random() * TAUNTS.length)])}" aria-label="Message" autocomplete="off"><button class="btn pri" type="submit">Send</button></form></section>
     </div>
-    <aside class="dside"><div id="dTicket"></div><div id="dSettle"></div><div id="dFc"></div><div id="dLine"></div><div id="dSlip"></div><div id="dScope"></div></aside></div></div>`;
+    <aside class="dside"><div id="dHow"></div><div id="dTicket"></div><div id="dSettle"></div><div id="dFc"></div><div id="dLine"></div><div id="dSlip"></div><div id="dScope"></div></aside></div></div>`;
   chartI = SB.chart ? SB.chart($('#fig'), chartOpts(m)) : null;
   $('#ranges').onclick = e => { const b = e.target.closest('[data-r]'); if (!b) return; R.range = b.dataset.r; $$('#ranges [data-r]').forEach(x => x.setAttribute('aria-pressed', x === b)); const mm = S.markets[m.id]; if (chartI && mm) chartI.set(chartOpts(mm)); };
   $('#compose').onsubmit = async e => {
@@ -891,7 +892,7 @@ function ticketHTML(m) {
     <div class="tside"><button class="y" data-side="y" aria-pressed="${T.side === 'y'}">Buy Yes <span class="num">${yp}¢</span></button><button class="n" data-side="n" aria-pressed="${T.side === 'n'}">Buy No <span class="num">${100 - yp}¢</span></button></div>
     <div class="tbody">
       ${multi ? `<div class="fld"><label for="tOut">Outcome</label><select id="tOut" class="inp">${outs(m).map(x => `<option value="${esc(x.id)}" ${x.id === T.oid ? 'selected' : ''}>${esc(x.label)} · ${pct(cp[x.id])}</option>`).join('')}</select></div>` : ''}
-      ${isGlobal(m) ? `<div class="fld"><label for="tTo">Bet against</label><select id="tTo" class="inp"><option value="">Anyone (open offer)</option>${others().map(u => `<option value="${esc(u)}" ${u === T.to ? 'selected' : ''}>${esc(pname(u))}</option>`).join('')}</select></div>` : ''}
+      ${isGlobal(m) ? `<div class="fld"><label for="tTo">Bet against</label><select id="tTo" class="inp"><option value="">Anyone (open offer)</option>${others().map(u => `<option value="${esc(u)}" ${u === T.to ? 'selected' : ''}>${esc(pname(u))}</option>`).join('')}</select><small class="fhint">Each bet is you against one person. Pick someone, or leave it open for whoever takes it first.</small></div>` : ''}
       <div class="fld"><div class="price"><span class="lbl">Your price</span><span class="pv num" id="tPv">${T.price}<small>¢</small></span></div><input type="range" id="tPrice" min="1" max="99" value="${T.price}" style="--fill:${T.side === 'y' ? 'var(--yes)' : 'var(--no)'}" aria-label="Your price in cents"><div class="quick"><button data-q="mkt">Current odds</button><button data-q="-5">−5¢</button><button data-q="+5">+5¢</button></div></div>
       <div class="fld"><label for="tQty">Contracts <span class="muted">· each pays the winner 100 coins</span></label><div class="stepper"><button data-q="dec" aria-label="One fewer">−</button><input id="tQty" class="inp num" inputmode="numeric" value="${T.qty}"><button data-q="inc" aria-label="One more">+</button></div><div class="quick">${[0, 1, 5, 10, 25, 50].map(n => `<button data-n="${n}" aria-pressed="${T.qty === n}">${n || 'None'}</button>`).join('')}</div></div>
       <div class="fld"><label for="tIou">Real-life stake <span class="muted">· optional</span></label><input id="tIou" class="inp" maxlength="60" placeholder="Loser buys…"><div class="quick" id="tIouQ">${IOU_PRESETS.map(p => `<button data-iou="${esc(p)}" aria-pressed="${T.iou === p}">${esc(p)}</button>`).join('')}</div></div>
@@ -913,7 +914,7 @@ function syncTicket(from) {
   const o = isGlobal(m) ? T.to : opp(m), mine = T.price * T.qty, theirs = (100 - T.price) * T.qty, avail = stats(S.me).avail, short = mine > avail;
   const lab = m.type === 'multi' ? esc(olabel(m, T.oid)) : '';
   const cond = T.side === 'y' ? (lab ? lab + ' wins' : 'it resolves Yes') : (lab ? lab + " doesn't win" : 'it resolves No');
-  $('#tSum').innerHTML = `<div><span>You risk</span><b class="num">${fmtC(mine)}</b></div><div><span>${o ? esc(pname(o)) : 'Whoever takes it'} risks</span><b class="num">${fmtC(theirs)}</b></div><div><span>If ${cond}</span><b class="num win">+${fmtC(theirs)}</b></div>${T.iou ? `<div><span>Loser also buys</span><b>${esc(T.iou)}</b></div>` : ''}<div class="note">That's you saying ${T.price}% for ${T.side === 'y' ? 'Yes' : 'No'}${lab ? ' on ' + lab : ''}.</div>`;
+  $('#tSum').innerHTML = `<div><span>You risk</span><b class="num">${fmtC(mine)}</b></div><div><span>${o ? esc(pname(o)) : 'Whoever takes it'} risks</span><b class="num">${fmtC(theirs)}</b></div><div><span>If ${cond}</span><b class="num win">+${fmtC(theirs)}</b></div><div><span>If not</span><b class="num lose">−${fmtC(mine)}</b></div>${T.iou ? `<div><span>Loser also buys</span><b>${esc(T.iou)}</b></div>` : ''}<div class="note">A good bet if you think the chance ${cond} is above <b>${T.price}%</b>. <button type="button" class="lnk" data-act="guide" data-step="calc">How betting works</button></div>`;
   $('#tSum').insertAdjacentHTML('beforeend', `<div class="${short ? 'dn' : 'muted'}" style="font-size:13.5px"><span>Free to bet</span><b class="num">${fmtC(Math.max(0, avail))}</b></div>${short ? `<div class="note dn">Not enough free coins. ${canBail(S.me) ? 'Take a bailout in your Ledger, wait for' : 'Wait for'} Monday's +${ALLOW}, or bet smaller.</div>` : ''}`);
   const go = $('#tGo'); go.disabled = (!T.qty && !T.iou) || short;
 }
@@ -935,13 +936,13 @@ function pendHTML(m) {
     const title = p.kind === 'scope' ? (mine ? `Waiting for ${esc(pname(o))} to agree to make this global` : `${esc(pname(p.by))} wants to make this bet global`) : p.kind === 'create' ? (mine ? `Waiting for ${esc(isGlobal(m) ? 'someone' : oppName(m))} to accept your terms` : `${esc(pname(p.by))} ${m.createdBy === p.by ? 'proposed' : 'countered with'} these terms`) : p.kind === 'date' ? (mine ? `Waiting for ${esc(pname(o))} to accept the new settle date` : `${esc(pname(p.by))} wants to change the settle date`) : (mine ? `Waiting for ${esc(pname(o))} to accept your line move` : `${esc(pname(p.by))} wants to move the line`);
     const acts = canAct && !S.readOnly ? `<button class="btn solid-yes" data-act="accept-p" data-mid="${esc(m.id)}">Accept</button>${p.kind === 'scope' ? '' : `<button class="btn" data-act="counter-p" data-mid="${esc(m.id)}">Counter</button>`}<button class="btn ghost" data-act="decline-p" data-mid="${esc(m.id)}">Decline</button>`
       : mine && !S.readOnly ? `${p.kind === 'scope' ? '' : `<button class="btn" data-act="counter-p" data-mid="${esc(m.id)}">Edit</button>`}<button class="btn ghost" data-act="withdraw-p" data-mid="${esc(m.id)}">Withdraw</button>` : '';
-    out.push(`<div class="pend"><h3>${title}</h3><div class="diff">${diff}${p.kind === 'create' ? `<span>Settles <b>${settleStr(p.settleBy ? p : m)}</b></span>` : ''}</div>${p.kind === 'create' && p.criteria && p.criteria !== m.criteria ? `<div class="note">Edited terms: ${esc(p.criteria)}</div>` : ''}${p.note ? `<div class="note">“${esc(p.note)}”</div>` : ''}<div class="acts">${acts}</div></div>`);
+    out.push(`<div class="pend"><h3>${title}</h3><div class="diff">${diff}${p.kind === 'create' ? `<span>Settles <b>${settleStr(p.settleBy ? p : m)}</b></span>` : ''}</div>${p.kind === 'create' && p.criteria && p.criteria !== m.criteria ? `<div class="note">Edited terms: ${esc(p.criteria)}</div>` : ''}${p.note ? `<div class="note">“${esc(p.note)}”</div>` : ''}${p.kind === 'create' && canAct ? `<div class="note pexp">Accepting agrees on the question, the odds, the date and how it's decided. No coins move yet: those only move when someone's bet is accepted.</div>` : ''}<div class="acts">${acts}</div></div>`);
   }
   for (const t of tradesOf(m.id).filter(t => t.status === 'offered' && (t.yes === me || t.no === me || (t.open && inMarket(m))) && status(m) === 'open')) {
     const side = mySide(t) === 'y' ? 'Yes' : 'No', my = side === 'Yes' ? t.price : 100 - t.price, theirs = t.by === me ? (side === 'Yes' ? t.no : t.yes) : t.by;
     if (t.open && t.by === me) { out.push(`<div class="pend" style="background:var(--panel);border-color:var(--line)"><h3>Your open offer: <span class="${side === 'Yes' ? 'side-y' : 'side-n'}">${side}</span>${m.type === 'multi' ? ' on ' + esc(olabel(m, t.oid)) : ''} at ${my}¢ ×${t.qty}${t.iou ? ' + ' + esc(t.iou) : ''}</h3><div class="note">Waiting for any friend to take it.</div><div class="acts"><button class="btn sm ghost" data-act="cancel-t" data-tid="${esc(t.id)}">Cancel offer</button></div></div>`); continue; }
     const lab = m.type === 'multi' ? ' on ' + esc(olabel(m, t.oid)) : '';
-    if (t.turn === me || (t.open && t.by !== me)) out.push(`<div class="pend"><h3>${esc(pname(t.by))} ${t.open ? 'has an open offer: take' : 'offers you'} <span class="${side === 'Yes' ? 'side-y' : 'side-n'}">${side}</span>${lab} at ${my}¢ ×${t.qty}</h3><div class="diff"><span>You risk <b>${fmtC(myRiskIfTaken(t))}</b></span><span>${esc(pname(theirs))} risks <b>${fmtC(risk(t, theirs))}</b></span>${t.iou ? `<span>Loser buys <b>${esc(t.iou)}</b></span>` : ''}</div><div class="acts"><button class="btn solid-yes" data-act="accept-t" data-tid="${esc(t.id)}">Accept bet</button><button class="btn" data-act="counter-t" data-tid="${esc(t.id)}">Counter</button>${t.open ? '' : `<button class="btn ghost" data-act="decline-t" data-tid="${esc(t.id)}">Decline</button>`}</div></div>`);
+    if (t.turn === me || (t.open && t.by !== me)) out.push(`<div class="pend"><h3>${esc(pname(t.by))} ${t.open ? 'has an open offer: take' : 'offers you'} <span class="${side === 'Yes' ? 'side-y' : 'side-n'}">${side}</span>${lab} at ${my}¢ ×${t.qty}</h3><div class="diff"><span>You risk <b>${fmtC(myRiskIfTaken(t))}</b></span><span>${esc(pname(theirs))} risks <b>${fmtC(risk(t, theirs))}</b></span>${t.iou ? `<span>Loser buys <b>${esc(t.iou)}</b></span>` : ''}</div><div class="note pexp">Accept and you're on <b>${side}</b>${lab}: if it goes your way you win <b class="num">+${fmtC(risk(t, theirs))}</b>, if not you lose <b class="num">${fmtC(myRiskIfTaken(t))}</b>. Your coins are held until it settles.</div><div class="acts"><button class="btn solid-yes" data-act="accept-t" data-tid="${esc(t.id)}">Accept bet</button><button class="btn" data-act="counter-t" data-tid="${esc(t.id)}">Counter</button>${t.open ? '' : `<button class="btn ghost" data-act="decline-t" data-tid="${esc(t.id)}">Decline</button>`}</div></div>`);
     else out.push(`<div class="pend" style="background:var(--panel);border-color:var(--line)"><h3>Your offer: <span class="${side === 'Yes' ? 'side-y' : 'side-n'}">${side}</span>${lab} at ${my}¢ ×${t.qty}${t.iou ? ' + ' + esc(t.iou) : ''}</h3><div class="note">Waiting on ${esc(pname(theirs))}.</div><div class="acts"><button class="btn sm ghost" data-act="cancel-t" data-tid="${esc(t.id)}">Cancel offer</button></div></div>`);
   }
   if (status(m) === 'disputed') {
@@ -1040,6 +1041,7 @@ function renderMarket(v) {
   region($('#dSettle'), JSON.stringify([m.votes, st, m.parties, S.vx.players, S.readOnly, st === 'settled' ? tradesOf(m.id) : 0]), settleHTML(m));
   region($('#dFc'), JSON.stringify([S.myFc[m.id], fcEdit, st, Object.values(S.seals).filter(s => s && s.marketId === m.id), Object.values(S.reveals).filter(x => x && x.marketId === m.id), Object.keys(m.votes || {}).filter(k => m.votes[k]), !!P(S.me), st === 'settled' ? 1 : 0]), fcHTML(m), el => $$('input[type=range]', el).forEach(paint));
   region($('#dLine'), JSON.stringify([tradable(m), !!m.pending, m.id, st === 'open' ? cp : 0]), lineHTML(m), el => $$('input[type=range]', el).forEach(paint));
+  const how = $('#dHow'); if (how) region(how, JSON.stringify([m.id, isGlobal(m), m.createdBy, (m.parties || [])[1], S.vx.players, status(m) === 'settled']), isGlobal(m) && status(m) !== 'settled' ? howGlobalHTML(m) : '');
   region($('#dScope'), JSON.stringify([canGoGlobal(m), S.readOnly]), canGoGlobal(m) && !S.readOnly ? `<div class="goglob"><button class="btn" style="width:100%" data-act="go-global" data-mid="${esc(m.id)}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>Make it global</button><p class="note">Opens it to the whole group. ${esc(oppName(m))} has to agree.</p></div>` : '');
   region($('#dSlip'), m.id, `<button class="btn" style="width:100%" data-act="slip" data-mid="${esc(m.id)}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/></svg>Share a bet slip</button>`);
 }
@@ -1348,6 +1350,7 @@ document.addEventListener('click', async e => {
   try {
     switch (k) {
       case 'new': openCreate(); break;
+      case 'guide': openGuide(a.dataset.step || 0); break;
       case 'theme': setMode(MODES[(MODES.indexOf(mode) + 1) % MODES.length], e); break;
       case 'profile': if (S.live && !S.ready) { toast('Still loading…'); break; } openOnboard(); break;
       case 'claim': openOnboard(); break;
@@ -1439,6 +1442,7 @@ function loadDemo() {
   for (const c of [...COLS, 'myFc']) bump(c);
   route = parseHash(); if (route.v === 'join') route = { v: 'markets' };
   mounted = null; render();
+  setTimeout(() => { if (S.demo && !guideSeen() && !document.querySelector('.scrim')) openGuide(0); }, 900);
 }
 
 // ---------- boot ----------
@@ -1446,5 +1450,15 @@ let onboarded = false;
 function afterReady() {
   autoReveal();
   if (!P(S.me) && !S.readOnly && !onboarded) { onboarded = true; setTimeout(openOnboard, 400); }
+  else if (P(S.me) && !S.readOnly && !guideSeen() && !guideAuto) { guideAuto = true; setTimeout(() => { if (!document.querySelector('.scrim') && !guideSeen()) openGuide(0); else guideAuto = false; }, 900); }
 }
+let guideAuto = false;
 setInterval(() => { if (S.ready || !S.live) schedule(); }, 60000);
+
+function tgtHint(k) {
+  const more = ' <button type="button" class="lnk" data-act="guide" data-step="kinds">How it works</button>';
+  if (k === 'global') return '<b>Everyone:</b> the whole group sees it. Anyone can accept your opening odds to make it live, then people bet against each other in pairs, each at their own price.' + more;
+  if (k === 'open') return '<b>Open challenge:</b> a 1v1 the whole group can see until someone takes it. The first friend to accept is your opponent, then it goes private to you two.' + more;
+  const u = k.slice(2);
+  return `<b>1v1 with ${esc(pname(u))}:</b> only you two see it. ${esc(pname(u))} accepts or counters your odds and date, then you bet against each other. You can make it global later if you both agree.` + more;
+}
