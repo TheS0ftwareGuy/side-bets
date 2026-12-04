@@ -185,3 +185,12 @@ body.gated{background:#070b16}
 /* 1v1 → global */
 .goglob{margin-top:10px}.goglob .note{margin:6px 2px 0;font-size:12.5px}
 .cpost .cgnote{width:100%;text-align:left;margin-top:4px}.cpost .cgnote .inp{width:100%}
+
+/* bet slip sheet: PDF, Instagram story, copy */
+.slview{margin:0 auto;display:grid;grid-template-columns:1fr 1fr;width:min(260px,100%)}
+.slipimg.story{width:auto;max-width:100%;max-height:min(62vh,640px);aspect-ratio:9/16;display:block;margin:0 auto;border-radius:18px}
+.slipacts{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.slipacts #slCp{grid-column:1/-1}
+.slipacts:not(:has(#slDl)) #slIg{grid-column:1/-1}
+.btn.ig{gap:8px;border:0;color:#fff;background:linear-gradient(45deg,#f9a03f,#e1306c 45%,#833ab4 80%,#5851db);box-shadow:0 10px 24px -12px #e1306c}
+.btn.ig:hover{filter:brightness(1.08)}

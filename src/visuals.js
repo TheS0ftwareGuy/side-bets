@@ -321,7 +321,7 @@
   };
 
   // k = pixel density: 1 for the on-screen preview, 2 for the crisp PDF. raw = return the canvas itself.
-  SB.slip = async (d, k = 1, raw = false) => {
+  SB.slip = async (d, k = 1, raw = false, bg = true) => {
     d = d || {};
     try { await Promise.all(['800 84px', '700 30px', '600 30px', '500 30px'].map(f => document.fonts.load(`${f} "Plus Jakarta Sans"`))); } catch (e) { /* system font */ }
     const W = 1080, cv = document.createElement('canvas'); cv.width = W; cv.height = 1350;
@@ -355,11 +355,13 @@
     const th = footY + 56 - ty, H = th + 140;
     cv.width = W * k; cv.height = H * k; ctx.setTransform(k, 0, 0, k, 0, 0);
 
-    // background
-    ctx.fillStyle = '#063b2a'; ctx.fillRect(0, 0, W, H);
-    ctx.save(); ctx.strokeStyle = 'rgba(255,255,255,0.045)'; ctx.lineWidth = 10;
-    for (let i = -H; i < W; i += 36) { ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i + H, H); ctx.stroke(); }
-    ctx.restore();
+    // background (left off when the ticket is placed on the Instagram story)
+    if (bg) {
+      ctx.fillStyle = '#063b2a'; ctx.fillRect(0, 0, W, H);
+      ctx.save(); ctx.strokeStyle = 'rgba(255,255,255,0.045)'; ctx.lineWidth = 10;
+      for (let i = -H; i < W; i += 36) { ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i + H, H); ctx.stroke(); }
+      ctx.restore();
+    }
     const ticket = () => {
       const x = tx, y = ty, w = tw, h = th;
       ctx.beginPath(); ctx.moveTo(x + R0, y); ctx.lineTo(x + w - R0, y); ctx.arcTo(x + w, y, x + w, y + R0, R0);
@@ -440,6 +442,53 @@
     if (d.stamp) { ctx.font = font(500, 26); ctx.fillStyle = MUT; ctx.textAlign = 'right'; ctx.fillText(fit(ctx, d.stamp, cw * 0.36), X0 + cw, footY); ctx.textAlign = 'left'; }
     if (raw) return cv;
     return new Promise((res, rej) => cv.toBlob(b => (b ? res(b) : rej(new Error('Could not render slip'))), 'image/png'));
+  };
+
+  /* ---------- Instagram story: 1080 × 1920, key content inside the safe zone ---------- */
+  const rng = seed => { let x = 0; for (const c of String(seed)) x = (x * 31 + c.charCodeAt(0)) | 0; return () => { x = (x * 1664525 + 1013904223) | 0; return ((x >>> 0) % 10000) / 10000; }; };
+  function bolt(x, r, x0, y0, x1, y1, w) { // jagged lightning with a glow, same spirit as the scoreboard storm
+    const pts = [[x0, y0]], n = 9;
+    for (let i = 1; i < n; i++) { const t = i / n; pts.push([x0 + (x1 - x0) * t + (r() - 0.5) * 56, y0 + (y1 - y0) * t + (r() - 0.5) * 30]); }
+    pts.push([x1, y1]);
+    const path = () => { x.beginPath(); pts.forEach(([a, b], i) => (i ? x.lineTo(a, b) : x.moveTo(a, b))); };
+    x.save(); x.lineJoin = 'round'; x.lineCap = 'round';
+    x.shadowColor = 'rgba(255,214,107,0.9)'; x.shadowBlur = 40; x.strokeStyle = 'rgba(255,214,107,0.55)'; x.lineWidth = w * 3; path(); x.stroke();
+    x.shadowColor = 'rgba(160,190,255,0.9)'; x.shadowBlur = 24; x.strokeStyle = '#fff'; x.lineWidth = w; path(); x.stroke();
+    const k = pts[4]; x.lineWidth = w * 0.6; x.beginPath(); x.moveTo(k[0], k[1]); let bx = k[0], by = k[1];
+    for (let i = 0; i < 4; i++) { bx += 12 + r() * 22; by += 40 + r() * 30; x.lineTo(bx, by); } x.stroke();
+    x.restore();
+  }
+  SB.story = async (d, o = {}) => {
+    const slip = await SB.slip(d, 2, true, false);
+    const W = 1080, H = 1920, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    const x = cv.getContext('2d'), r = rng((d && d.title) || 'side-bets');
+    const g = x.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#0a0f1c'); g.addColorStop(0.55, '#08241c'); g.addColorStop(1, '#063b2a');
+    x.fillStyle = g; x.fillRect(0, 0, W, H);
+    const glow = (cx, cy, rad, col) => { const rg = x.createRadialGradient(cx, cy, 0, cx, cy, rad); rg.addColorStop(0, col); rg.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = rg; x.fillRect(0, 0, W, H); };
+    glow(120, 180, 760, 'rgba(61,107,255,0.38)'); glow(1000, 1820, 860, 'rgba(25,211,143,0.30)'); glow(940, 520, 520, 'rgba(155,81,224,0.20)');
+    x.save(); x.strokeStyle = 'rgba(255,255,255,0.03)'; x.lineWidth = 10;
+    for (let i = -H; i < W; i += 36) { x.beginPath(); x.moveTo(i, 0); x.lineTo(i + H, H); x.stroke(); }
+    x.restore();
+    bolt(x, r, W * (0.9 + r() * 0.04), -20, W * (0.86 + r() * 0.03), 430, 7); // down the right edge, clear of the title text
+    bolt(x, r, W * (0.05 + r() * 0.04), 1300, W * (0.1 + r() * 0.03), 1980, 4);
+    // brand
+    x.textBaseline = 'middle'; x.font = font(800, 58);
+    const wS = x.measureText('Side ').width, wB = x.measureText('Bets').width, tot = 84 + wS + wB, bx = (W - tot) / 2, by = 262;
+    x.fillStyle = '#19d38f'; x.beginPath(); x.arc(bx + 24, by, 24, 0, Math.PI * 2); x.fill();
+    x.globalAlpha = 0.92; x.fillStyle = '#ff4d7e'; x.beginPath(); x.arc(bx + 56, by, 24, 0, Math.PI * 2); x.fill(); x.globalAlpha = 1;
+    x.textAlign = 'left'; x.fillStyle = '#fff'; x.fillText('Side ', bx + 96, by + 2);
+    const bg2 = x.createLinearGradient(bx + 96 + wS, 0, bx + 96 + wS + wB, 0); bg2.addColorStop(0, '#5ff0b0'); bg2.addColorStop(1, '#ffd66b');
+    x.fillStyle = bg2; x.fillText('Bets', bx + 96 + wS, by + 2);
+    x.textAlign = 'center'; x.font = font(800, 38); x.fillStyle = '#ffd66b'; x.shadowColor = 'rgba(255,196,61,0.45)'; x.shadowBlur = 24;
+    x.fillText(fit(x, o.kicker || "Receipts don't lie.", W - 160), W / 2, 338); x.shadowBlur = 0;
+    // the ticket, as big as fits between the brand and the call to action
+    const sw = slip.width / 2, sh = slip.height / 2, top = 392, bottom = 1606;
+    const sc = Math.min(1, (bottom - top) / sh), dw = sw * sc, dh = sh * sc;
+    x.drawImage(slip, (W - dw) / 2, top + (bottom - top - dh) / 2, dw, dh);
+    // call to action, kept above Instagram's reply bar
+    x.textBaseline = 'alphabetic'; x.font = font(800, 50); x.fillStyle = '#fff'; x.fillText(fit(x, o.cta || 'Think you know better?', W - 140), W / 2, 1676);
+    x.font = font(600, 32); x.fillStyle = 'rgba(234,242,255,0.72)'; x.fillText(fit(x, o.url || '', W - 160), W / 2, 1728);
+    return new Promise((res, rej) => cv.toBlob(b => (b ? res(b) : rej(new Error('Could not render story'))), 'image/png'));
   };
 
   /* ---------- PDF: the slip as a one-page, ticket-sized document ---------- */

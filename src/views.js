@@ -470,27 +470,56 @@ async function openSlip(m) {
     };
   };
   const txt = t => { const d = build(t); return `${d.title}${d.context ? '\nContext: ' + d.context : ''}\n${d.parties.map(p => p.name + (p.side ? ' ' + p.side : '') + (p.risk != null ? ' risks ' + fmtC(p.risk) : '')).join(' vs ')}${d.price != null ? '\nPrice: ' + d.price + '¢ ×' + d.qty : '\nOdds: ' + d.odds + '%'}${d.iou ? '\nLoser buys: ' + d.iou : ''}\nSettles by ${d.settleBy}\nResolves when: ${d.criteria}`; };
-  let cur = ts[0] || null, url = null, blob = null;
+  let cur = ts[0] || null, url = null, blob = null, story = null, storyUrl = null, view = 'slip', gen = 0;
+  const slug = d => String(d.title || 'slip').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48) || 'slip';
+  const KICK = ["Receipts don't lie.", 'Locked in. No take-backs.', 'Screenshot this. We\'ll talk later.', 'The odds are set. Now we wait.', 'Calling it now.'];
+  const priv = !isGlobal(m) && (m.parties || []).filter(Boolean).length === 2;
+  const IG = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none"/></svg>';
   sheet('Bet slip', `
     ${ts.length ? `<div class="fld"><label for="slSel">Slip for</label><select id="slSel" class="inp"><option value="">The market</option>${ts.map((t, i) => `<option value="${esc(t.id)}" ${i === 0 ? 'selected' : ''}>${esc(pname(t.yes))} Yes vs ${esc(pname(t.no))} No @ ${t.price}¢</option>`).join('')}</select></div>` : ''}
+    <div class="seg slview" id="slView" role="group" aria-label="Preview"><button type="button" data-v="slip" aria-pressed="true">Slip</button><button type="button" data-v="story" aria-pressed="false">Story</button></div>
     <div class="lock" id="slWait">Printing your slip…</div>
     <img class="slipimg" id="slImg" alt="Bet slip for ${esc(m.title)}" hidden>
-    <div class="row2">${downloads ? '<button class="btn pri" id="slDl">Download PDF</button>' : ''}<button class="btn" id="slCp">Copy as text</button></div>
-    <p class="note" style="margin:0">${downloads ? 'Drop it in the group chat as a receipt.' : 'Right-click or long-press the image to save it.'}</p>`, (b) => {
+    <div class="slipacts">${downloads ? '<button class="btn pri" id="slDl">Download PDF</button>' : ''}<button class="btn ig" id="slIg">${IG}<span>Instagram story</span></button><button class="btn ghost" id="slCp">Copy as text</button></div>
+    <p class="note" style="margin:0" id="slNote">${matchMedia('(pointer: coarse)').matches ? 'Story opens your share sheet: pick Instagram, then Story. The site link gets copied so you can add it with the Link sticker.' : 'On a computer, Story saves a phone-sized image you can send to your phone and post.'}${priv ? ` This is a private 1v1, so check ${esc(oppName(m))} is fine with it going public.` : ''}</p>`, (b) => {
+    const show = () => { const im = b.querySelector('#slImg'), u = view === 'story' ? storyUrl : url; if (u) { im.src = u; im.hidden = false; im.classList.toggle('story', view === 'story'); b.querySelector('#slWait').hidden = true; } else { im.hidden = true; b.querySelector('#slWait').hidden = false; } };
     const draw = async () => {
-      b.querySelector('#slWait').hidden = false;
+      const my = ++gen;
+      b.querySelector('#slWait').hidden = false; b.querySelector('#slWait').textContent = 'Printing your slip…';
       try {
-        blob = await SB.slip(build(cur));
+        const d = build(cur);
+        blob = await SB.slip(d);
+        if (my !== gen) return;
         if (url) URL.revokeObjectURL(url);
         url = URL.createObjectURL(blob);
-        const im = b.querySelector('#slImg'); im.src = url; im.hidden = false;
-      } catch (e) { b.querySelector('#slWait').textContent = "Couldn't draw the slip here."; return; }
-      b.querySelector('#slWait').hidden = true;
+        show();
+        // draw the story version too, so tapping Share opens the share sheet straight away
+        story = null;
+        const sb = await SB.story(d, { kicker: KICK[Math.abs(+hash(m.id + (cur ? cur.id : ''))) % KICK.length], cta: 'Think you know better?', url: SITE.replace(/^https?:\/\//, '').replace(/\/$/, '') });
+        if (my !== gen) return;
+        story = new File([sb], 'side-bets-' + slug(d) + '-story.png', { type: 'image/png' });
+        if (storyUrl) URL.revokeObjectURL(storyUrl);
+        storyUrl = URL.createObjectURL(sb);
+        show();
+      } catch (e) { b.querySelector('#slWait').textContent = "Couldn't draw the slip here."; }
+    };
+    b.querySelector('#slView').onclick = e => { const t = e.target.closest('[data-v]'); if (!t) return; view = t.dataset.v; $$('#slView [data-v]', b).forEach(x => x.setAttribute('aria-pressed', x === t)); show(); };
+    const ig = b.querySelector('#slIg');
+    ig.onclick = async () => {
+      try { navigator.clipboard && navigator.clipboard.writeText(SITE).catch(() => {}); } catch (e) { /* clipboard blocked */ }
+      if (!story) { toast('Still drawing your story. Tap again in a second.'); return; }
+      const files = [story], phone = matchMedia('(pointer: coarse)').matches;
+      if (phone && navigator.canShare && navigator.canShare({ files })) {
+        toast('Pick Instagram, then Story. Link copied for the Link sticker.');
+        try { await navigator.share({ files }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
+      }
+      const a = document.createElement('a'); a.href = storyUrl; a.download = story.name; document.body.appendChild(a); a.click(); a.remove();
+      toast(phone ? 'Story image saved to your downloads. Post it from Instagram.' : 'Story image saved. Send it to your phone and post it to your story.');
     };
     const sel = b.querySelector('#slSel');
     if (sel) sel.onchange = () => { cur = ts.find(t => t.id === sel.value) || null; draw(); };
     const dl = b.querySelector('#slDl');
-    if (dl) dl.onclick = async () => { if (!blob) return; dl.disabled = true; dl.classList.add('busy'); try { const d = build(cur), name = 'side-bets-' + (String(d.title || 'slip').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48) || 'slip') + '.pdf'; await downloads.save({ filename: name, data: await SB.slipPdf(d) }); toast('Saved.'); } catch (e) { if (e && e.code === 'rate_limited') toast('One sec, a save is already open.'); else if (e && e.code !== 'declined') toast("Couldn't make the PDF here. Right-click the image to save it instead."); } finally { dl.disabled = false; dl.classList.remove('busy'); } };
+    if (dl) dl.onclick = async () => { if (!blob) return; dl.disabled = true; dl.classList.add('busy'); try { const d = build(cur), name = 'side-bets-' + slug(d) + '.pdf'; await downloads.save({ filename: name, data: await SB.slipPdf(d) }); toast('Saved.'); } catch (e) { if (e && e.code === 'rate_limited') toast('One sec, a save is already open.'); else if (e && e.code !== 'declined') toast("Couldn't make the PDF here. Right-click the image to save it instead."); } finally { dl.disabled = false; dl.classList.remove('busy'); } };
     b.querySelector('#slCp').onclick = async () => { try { await navigator.clipboard.writeText(txt(cur)); toast('Copied.'); } catch (e) { toast("Your browser blocked copying here."); } };
     draw();
   });
