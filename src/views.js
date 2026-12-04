@@ -242,6 +242,7 @@ function openCreate(preset = {}) {
   const oppField = '';
   const def = localISO(now() + 90 * DAY);
   sheet('New market', `
+    <button type="button" class="rlentry" data-act="rl-new"><span class="rlentry-i">${RL_ICON(22)}</span><span><b>Rocket League jackpot</b><small>Bet on how far your squad gets in a tournament. New in Update 2.</small></span><i aria-hidden="true">→</i></button>
     <div class="fld"><label for="nTitle">The question</label><input id="nTitle" class="inp" maxlength="120" placeholder="Will it snow 30 cm in one storm this winter?" autofocus></div>
     ${scopeField}
     <div class="fld"><span class="lbl">Type</span><div class="seg" id="nType"><button type="button" data-t="binary" aria-pressed="true">Yes / No</button><button type="button" data-t="multi" aria-pressed="false">Multiple outcomes</button></div></div>
@@ -535,7 +536,7 @@ function guard() {
 
 // ---------- nav, ticker ----------
 function renderNav() {
-  for (const a of $$('[data-tab]')) { if (a.dataset.tab === (route.v === 'market' ? 'markets' : route.v)) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); }
+  for (const a of $$('[data-tab]')) { if (a.dataset.tab === (route.v === 'market' || route.v === 'rl' ? 'markets' : route.v)) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); }
   const n = needs().length;
   const bn = $('#bellN'); if (bn.textContent !== (n ? String(n) : '')) bn.textContent = n ? String(n) : '';
   const me = S.me && P(S.me);
@@ -654,6 +655,7 @@ function boardHTML() {
     ${o ? '' : `<div class="invite"><b>Invite your friends.</b> ${S.live ? (S.role === 'admin' ? 'Make an invite link on the Group page and send it to them. They make an account and land right here.' : 'Ask your group admin for an invite link.') : 'Create an account to invite real friends.'} ${S.live && S.role === 'admin' ? '<a class="btn sm" href="#group" style="margin-left:8px">Invite friends</a>' : ''}</div>`}`;
 }
 function inboxRow(n) {
+  if (n.k.startsWith('rl')) return rlInboxRow(n);
   const m = n.m, me = S.me;
   let what = '', acts = '';
   if (n.k === 'pend') {
@@ -747,6 +749,7 @@ function renderHome(v) {
       <div class="below"><div class="wrap"><div class="loadnote" id="note"></div>
       <div class="hello" id="hello"></div>
       <section class="sec" id="inboxSec" hidden></section>
+      <section class="sec rlsec" id="rlSec" hidden></section>
       <section class="sec mk">
         <div class="mkhead"><h2>Markets <span class="cnt num" id="mkCnt"></span></h2><div class="tools"><label class="sbox"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input id="q" type="search" placeholder="Search" aria-label="Search markets"></label><select class="sortsel" id="sort" aria-label="Sort"><option value="soon">Ending soon</option><option value="new">Newest</option><option value="action">Most bets</option></select></div></div>
         <div class="tabs2" id="stf"></div>
@@ -763,10 +766,12 @@ function renderHome(v) {
   const rk = F.opp === 'global' ? ranking() : null;
   const bsec = $('#board').parentElement, mc = rk ? pcolor(rk[0] ? rk[0].u : S.me) : pcolor(S.me), oc = rk ? (rk[1] ? pcolor(rk[1].u) : '#9b51e0') : (() => { const os = others(); const o = os.includes(F.opp) ? F.opp : os[0]; return o ? pcolor(o) : '#5b6470'; })();
   bsec.style.setProperty('--me', mc); bsec.style.setProperty('--op', oc);
-  const hr = new Date().getHours(), gr = hr < 5 ? 'Up late' : hr < 12 ? 'Morning' : hr < 17 ? 'Afternoon' : hr < 22 ? 'Evening' : 'Up late';
+  const gr = greeting();
   region($('#hello'), JSON.stringify([P(S.me) && P(S.me).name, ns.length, gr, loading()]), P(S.me) && !loading() ? `<div><h2><span class="wave" aria-hidden="true">👋</span> ${gr}, <span class="nm" style="--me-c:${mc}">${esc(pname(S.me))}</span>.</h2><p>${ns.length ? ns.length + (ns.length === 1 ? ' thing needs' : ' things need') + ' you.' : 'Nothing needs you right now. Start some trouble?'} Next +${ALLOW} coins lands in <span class="cd num" data-until="${nextAllowance()}">${until(nextAllowance())}</span>.</p></div>${ns.length ? '' : '<button class="btn pri" data-act="new">New market</button>'}` : '');
   ib.hidden = !ns.length;
-  region(ib, JSON.stringify(ns.map(n => [n.k, n.m && n.m.id, n.t && n.t.id, n.i && n.i.id, n.at])) + JSON.stringify([S.vx.players, inboxAll]), ns.length ? `<div class="sech"><h2>Your move</h2><span class="muted">${ns.length} waiting on you</span></div><div class="inbox">${(inboxAll ? ns : ns.slice(0, 8)).map(inboxRow).join('')}</div>${ns.length > 8 && !inboxAll ? `<button class="btn sm ghost more" data-act="inbox-all">Show all ${ns.length}</button>` : ''}` : '');
+  region(ib, JSON.stringify(ns.map(n => [n.k, n.m && n.m.id, n.t && n.t.id, n.i && n.i.id, n.cc && n.cc.id, n.at])) + JSON.stringify([S.vx.players, inboxAll]), ns.length ? `<div class="sech"><h2>Your move</h2><span class="muted">${ns.length} waiting on you</span></div><div class="inbox">${(inboxAll ? ns : ns.slice(0, 8)).map(inboxRow).join('')}</div>${ns.length > 8 && !inboxAll ? `<button class="btn sm ghost more" data-act="inbox-all">Show all ${ns.length}</button>` : ''}` : '');
+  const rs = $('#rlSec'), rh = rlHomeHTML(); rs.hidden = !rh;
+  region(rs, JSON.stringify([RL_T.map(k => S.vx[k]), S.vx.players, Math.floor(now() / 30000), S.me]), rh);
   const { list, cnt, ns: nset } = filtered();
   $('#mkCnt').textContent = cnt.all ? String(cnt.all) : '';
   const tabs = [['all', 'All'], ['needs', 'Your move'], ['open', 'Open'], ['settling', 'Settling'], ['proposed', 'Proposed'], ['settled', 'Settled'], ['declined', 'Declined']].filter(([k]) => k === 'all' || cnt[k] || F.st === k);
@@ -1074,9 +1079,9 @@ function renderLedger(v) {
     const sig = hash(JSON.stringify(series));
     if ($('#lfig').dataset.sig !== sig) { $('#lfig').dataset.sig = sig; ledChart.set({ series, markers: [], range: 'all', endT: now(), mode: 'auto', fmt: v => fmtC(v), animate: true }); }
   }
-  const KIND = { allow: 'Weekly allowance', bounty: 'Forecast bounty', bet: 'Bet', loan: 'Bailout from the bank', repay: 'Paid back the bank' };
+  const KIND = { allow: 'Weekly allowance', bounty: 'Forecast bounty', bet: 'Bet', rl: 'Rocket League', loan: 'Bailout from the bank', repay: 'Paid back the bank' };
   const evRow = e => `<div class="vote"><span>${KIND[e.kind]}${e.m ? ` <span class="muted">· ${esc(e.m.title.length > 34 ? e.m.title.slice(0, 32) + '…' : e.m.title)}</span>` : ''}<div class="note">${dayStr(e.t)}${e.kind === 'bounty' ? ' · score ' + e.s.toFixed(1) : ''}</div></span><b class="num ${e.d > 0 ? 'up' : e.d < 0 ? 'dn' : ''}">${sgn(e.d)}</b></div>`;
-  const brk = [['Starting coins', START], ['Weekly allowances', s.allowance], ['Forecast bounties', s.bounty], ['Bet profit', s.realized], ['Bailouts', s.loaned], ['Paid back to the bank', -s.repaid]];
+  const brk = [['Starting coins', START], ['Weekly allowances', s.allowance], ['Forecast bounties', s.bounty], ['Bet profit', s.realized], ...(s.rl ? [['Rocket League', s.rl]] : []), ['Bailouts', s.loaned], ['Paid back to the bank', -s.repaid]];
   const mine = VP === S.me;
   region($('#lWal'), JSON.stringify([VP, s.events.map(e => [e.t, e.d, e.kind]), s.bal, s.avail, s.debt, mine && canBail(S.me), S.readOnly]), `<div class="box"><h3>Where the coins came from</h3><div class="votes">${brk.map(([k, v]) => `<div class="vote"><span>${k}</span><b class="num ${k !== 'Starting coins' && v > 0 ? 'up' : v < 0 ? 'dn' : ''}">${k === 'Starting coins' ? fmtC(v) : sgn(v)}</b></div>`).join('')}<div class="vote" style="border-top:1px solid var(--line);padding-top:8px"><span><b>Balance</b></span><b class="num">${fmtC(s.bal)}</b></div><div class="vote"><span>Locked in open bets</span><b class="num">${fmtC(s.inPlay)}</b></div><div class="vote"><span><b>Free to bet</b></span><b class="num ${s.avail < BROKE ? 'dn' : ''}">${fmtC(Math.max(0, s.avail))}</b></div></div><p class="note" style="margin:12px 0 0">Forecast bounties pay 2 coins per point a sealed forecast scores above 75, if it was sealed at least a day before anyone called the result.</p></div>
     <div class="box"><h3>Next allowance</h3><div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap"><b class="num up" style="font-size:30px;letter-spacing:-.03em">+${ALLOW}</b><span class="muted">in <span class="cd num" data-until="${nextAllowance()}">${until(nextAllowance())}</span> · every Monday</span></div>
@@ -1301,7 +1306,7 @@ document.addEventListener('pointerdown', e => {
 
 // ---------- router & render ----------
 let route = { v: 'markets' }, mounted = null, rq = 0;
-function parseHash() { const h = location.hash.slice(1); if (h.startsWith('m-')) return { v: 'market', id: h.slice(2) }; if (h.startsWith('join-')) return { v: 'join', token: h.slice(5).replace(/[^a-f0-9]/gi, '').slice(0, 64) }; if (h === 'ledger' || h === 'trophies' || h === 'duels' || h === 'group') return { v: h }; return { v: 'markets' }; }
+function parseHash() { const h = location.hash.slice(1); if (h.startsWith('m-')) return { v: 'market', id: h.slice(2) }; if (h.startsWith('rl-')) return { v: 'rl', id: h.slice(3) }; if (h.startsWith('join-')) return { v: 'join', token: h.slice(5).replace(/[^a-f0-9]/gi, '').slice(0, 64) }; if (h === 'ledger' || h === 'trophies' || h === 'duels' || h === 'group') return { v: h }; return { v: 'markets' }; }
 function schedule() { memo = {}; if (!rq) rq = requestAnimationFrame(() => { rq = 0; render(); }); }
 let tapeSig = '';
 function render() {
@@ -1312,11 +1317,13 @@ function render() {
     const ts = JSON.stringify([S.vx, Math.floor(Date.now() / 60000), S.me]); if (ts !== tapeSig) { tapeSig = ts; renderTape(); }
     const v = $('#view');
     if (route.v === 'market') renderMarket(v);
+    else if (route.v === 'rl') renderRl(v);
     else if (route.v === 'group') renderGroup(v);
     else if (route.v === 'duels') renderDuels(v);
     else if (route.v === 'ledger') renderLedger(v);
     else if (route.v === 'trophies') renderTrophies(v);
     else renderHome(v);
+    rlTick(); popups();
     celebrate();
   } catch (e) { console.error(e); }
 }
@@ -1441,8 +1448,21 @@ function loadDemo() {
   ls.set('cel:' + Y, ['first']);
   for (const c of [...COLS, 'myFc']) bump(c);
   route = parseHash(); if (route.v === 'join') route = { v: 'markets' };
+  // Rocket League jackpots: a 3v3 squad with a tournament coming up, a dusty 2v2, and one that's up for grabs
+  const rt = (id, cardId, at, res, picks) => { S.rl_tourneys[id] = { id, cardId, startsAt: at, createdAt: at - 3 * 3600000, label: '', ...(res ? { res: { ...res, at: at + 50 * 60000 } } : {}) }; for (const [u, p] of Object.entries(picks || {})) S.rl_picks[id + '--' + u] = { id: id + '--' + u, tourneyId: id, member: u, pick: p, at: at - 3600000 }; };
+  S.rl_cards = {
+    'rl-squad': { id: 'rl-squad', mode: '3v3', size: 3, lineup: [Y, J, MY].sort(), randoms: 0, buyIn: 100, createdBy: Y, createdAt: d(10), status: 'active' },
+    'rl-duo': { id: 'rl-duo', mode: '2v2', size: 2, lineup: [Y, J].sort(), randoms: 0, buyIn: 100, createdBy: J, createdAt: d(25), status: 'active' },
+    'rl-maya': { id: 'rl-maya', mode: 'extra', size: 3, lineup: [J, MY].sort(), randoms: 1, buyIn: 100, createdBy: MY, createdAt: d(40), status: 'active' }
+  };
+  S.rl_tourneys = {}; S.rl_picks = {}; S.rl_reports = {};
+  rt('rlt-a', 'rl-squad', d(9), { kind: 'agree', outcome: 1 }, { [Y]: 3, [J]: 1, [MY]: 5 });
+  rt('rlt-b', 'rl-squad', d(5), { kind: 'agree', outcome: 2 }, { [Y]: 2, [J]: 0, [MY]: 4 });
+  const nx = rlUpcoming('3v3').find(x => x.at - RL.CLOSE > n + 15 * 60000) || { at: n + 3 * 3600000 };
+  rt('rlt-c', 'rl-squad', nx.at, null, { [J]: 4 });
+  rt('rlt-d', 'rl-duo', d(12), { kind: 'agree', outcome: 0 }, { [Y]: 2, [J]: 4 });
+  rt('rlt-e', 'rl-maya', d(35), { kind: 'agree', outcome: 3 }, { [J]: 1, [MY]: 2 });
   mounted = null; render();
-  setTimeout(() => { if (S.demo && !guideSeen() && !document.querySelector('.scrim')) openGuide(0); }, 900);
 }
 
 // ---------- boot ----------
@@ -1450,9 +1470,8 @@ let onboarded = false;
 function afterReady() {
   autoReveal();
   if (!P(S.me) && !S.readOnly && !onboarded) { onboarded = true; setTimeout(openOnboard, 400); }
-  else if (P(S.me) && !S.readOnly && !guideSeen() && !guideAuto) { guideAuto = true; setTimeout(() => { if (!document.querySelector('.scrim') && !guideSeen()) openGuide(0); else guideAuto = false; }, 900); }
+  else popups();
 }
-let guideAuto = false;
 setInterval(() => { if (S.ready || !S.live) schedule(); }, 60000);
 
 function tgtHint(k) {

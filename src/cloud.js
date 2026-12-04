@@ -1,5 +1,5 @@
 // ---------- website backend: Supabase auth, data, realtime, photos ----------
-const DOCS = ['markets', 'trades', 'comments', 'ious', 'seals', 'reveals', 'loans'];
+const DOCS = ['markets', 'trades', 'comments', 'ious', 'seals', 'reveals', 'loans', 'rl_cards', 'rl_tourneys', 'rl_picks', 'rl_reports'];
 const SITE = location.origin + location.pathname;
 const CONFIGURED = /^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(SUPA_URL) && SUPA_KEY.length > 20;
 const AV_PREFIX = CONFIGURED ? SUPA_URL + '/storage/v1/object/public/avatars/' : '\u0000';
@@ -210,7 +210,7 @@ function subscribeGroup() {
   const g = S.group;
   const ch = supa.channel('group:' + g + ':' + Math.random().toString(36).slice(2, 8));
   for (const t of ['members', ...DOCS]) ch.on('postgres_changes', { event: '*', schema: 'public', table: t, filter: 'group_id=eq.' + g }, p => onRow(t, p));
-  for (const t of ['members', 'comments', 'ious', 'forecasts', 'groups']) ch.on('postgres_changes', { event: 'DELETE', schema: 'public', table: t }, p => onRow(t, p));
+  for (const t of ['members', 'comments', 'ious', 'forecasts', 'groups', 'rl_tourneys', 'rl_picks']) ch.on('postgres_changes', { event: 'DELETE', schema: 'public', table: t }, p => onRow(t, p));
   ch.on('postgres_changes', { event: '*', schema: 'public', table: 'groups', filter: 'id=eq.' + g }, p => onRow('groups', p));
   ch.on('postgres_changes', { event: '*', schema: 'public', table: 'forecasts', filter: 'user_id=eq.' + S.uid }, p => onRow('forecasts', p));
   ch.subscribe(st => {
@@ -250,7 +250,7 @@ async function openGroup(gid) {
   ls.set('group:' + S.uid, g.id);
   subscribeGroup(); render();
   const slow = setTimeout(() => { if (!S.ready) { S.slow = true; schedule(); } }, 9000);
-  await refresh(); clearTimeout(slow);
+  await Promise.all([refresh(), S.prefs == null ? loadPrefs() : null]); clearTimeout(slow);
   afterReady();
 }
 function kicked(msg) {

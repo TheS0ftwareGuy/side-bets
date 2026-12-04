@@ -43,8 +43,8 @@ function merge(a, b) {
 }
 
 // ---------- state ----------
-const S = { me: null, realMe: null, as: null, booting: true, loaded: false, live: false, ready: false, slow: false, readOnly: false, players: {}, markets: {}, trades: {}, comments: {}, ious: {}, seals: {}, reveals: {}, loans: {}, myFc: {} };
-const COLS = ['players', 'markets', 'trades', 'comments', 'ious', 'seals', 'reveals', 'loans'];
+const S = { me: null, realMe: null, as: null, booting: true, loaded: false, live: false, ready: false, slow: false, readOnly: false, players: {}, markets: {}, trades: {}, comments: {}, ious: {}, seals: {}, reveals: {}, loans: {}, rl_cards: {}, rl_tourneys: {}, rl_picks: {}, rl_reports: {}, myFc: {} };
+const COLS = ['players', 'markets', 'trades', 'comments', 'ious', 'seals', 'reveals', 'loans', 'rl_cards', 'rl_tourneys', 'rl_picks', 'rl_reports'];
 // coin economy
 const WEEK = 7 * DAY, ALLOW = 100, LOAN = 500, LOAN_OWE = 550, BROKE = 50;
 const MON0 = Date.UTC(1970, 0, 5, 5); // a Monday, 05:00 UTC = midnight in Toronto (EST)
@@ -157,17 +157,21 @@ function stats(u) {
   for (const b of bounties(u)) ev.push({ t: b.t, d: b.amt, kind: 'bounty', m: b.m, s: b.s });
   for (const x of seq) ev.push({ t: x.at, d: x.p, kind: 'bet', m: S.markets[x.t.marketId], won: x.won });
   for (const l of Object.values(S.loans)) if (l && l.uid === u && l.amount > 0) ev.push({ t: l.at, d: l.amount, kind: 'loan', owe: l.owe || l.amount });
+  const rs = rlState();
+  for (const e of rs.ev[u] || []) ev.push({ ...e, m: { title: e.label } });
+  inPlay += rs.held[u] || 0;
   ev.sort((a, b) => a.t - b.t);
-  let debt = 0, repaid = 0, allowance = 0, bounty = 0, loaned = 0; const events = [];
+  let debt = 0, repaid = 0, allowance = 0, bounty = 0, loaned = 0, rl = 0; const events = [];
   for (const e of ev) {
     events.push(e);
     if (e.kind === 'allow') allowance += e.d;
     else if (e.kind === 'bounty') bounty += e.d;
     else if (e.kind === 'loan') { loaned += e.d; debt += e.owe; }
-    else if (e.kind === 'bet' && e.d > 0 && debt > 0) { const r = Math.min(debt, Math.ceil(e.d / 2)); debt -= r; repaid += r; events.push({ t: e.t + 1, d: -r, kind: 'repay', m: e.m }); }
+    else if (e.kind === 'rl') rl += e.d;
+    if ((e.kind === 'bet' || e.kind === 'rl') && e.d > 0 && debt > 0) { const r = Math.min(debt, Math.ceil(e.d / 2)); debt -= r; repaid += r; events.push({ t: e.t + 1, d: -r, kind: 'repay', m: e.m }); }
   }
-  const bal = START + allowance + bounty + realized + loaned - repaid;
-  return (memo.st[u] = { u, realized, inPlay, w, l, v, open, bal, avail: bal - inPlay, allowance, bounty, loaned, repaid, debt, events, joined, seq, ts });
+  const bal = START + allowance + bounty + realized + rl + loaned - repaid;
+  return (memo.st[u] = { u, realized, rl, inPlay, w, l, v, open, bal, avail: bal - inPlay, allowance, bounty, loaned, repaid, debt, events, joined, seq, ts });
 }
 function bounties(u) {
   const out = [];
@@ -273,6 +277,7 @@ function needs() {
     if (m && t.status === 'offered' && status(m) === 'open' && (t.turn === me || (t.open && t.by !== me && canSee(m) && inMarket(m)))) out.push({ k: 'trade', t, m, at: t.at });
   }
   for (const i of iouList()) if (i.debtor === me && !i.paid) out.push({ k: 'iou', i, m: i.m, at: i.at });
+  out.push(...rlNeeds());
   return (memo.needs = out.sort((a, b) => b.at - a.at));
 }
 const needsIds = () => new Set(needs().map(n => n.m && n.m.id).filter(Boolean));

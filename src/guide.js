@@ -1,8 +1,23 @@
 // ---------- "How it works": a short, visual walkthrough of how bets work ----------
+// "seen it" flags (guides, what's-new) are saved on the account, so they don't come back on another device.
+// This device remembers them too, so nothing flashes up before the account's settings load.
+S.prefs = null;
+const prefOwner = () => (S.uid && !S.demo ? S.uid : 'guest');
+const prefSeen = k => !!(ls.get('seen:' + k + ':' + prefOwner(), false) || (S.prefs && S.prefs[k]) || ls.get('seen:' + k + ':guest', false));
+async function markSeen(k) {
+  ls.set('seen:' + k + ':' + prefOwner(), Date.now());
+  if (!S.uid || S.demo || !supa) return;
+  S.prefs = { ...(S.prefs || {}), [k]: Date.now() };
+  try { await supa.from('user_prefs').upsert({ user_id: S.uid, data: S.prefs, updated_at: new Date().toISOString() }); } catch (e) { /* this device still remembers */ }
+}
+async function loadPrefs() {
+  if (!S.uid || !supa) { S.prefs = {}; return; }
+  try { const { data } = await supa.from('user_prefs').select('data').eq('user_id', S.uid).maybeSingle(); S.prefs = (data && data.data) || {}; } catch (e) { S.prefs = {}; }
+}
+const prefsReady = () => S.demo || !S.live || S.prefs != null;
 // shown once per account (and once for visitors who haven't signed in yet); always reachable from "How it works"
-const GUIDE_KEY = () => 'guide:v1:' + (S.uid && !S.demo ? S.uid : 'guest');
-const guideSeen = () => !!(ls.get(GUIDE_KEY(), false) || ls.get('guide:v1:guest', false));
-const markGuideSeen = () => ls.set(GUIDE_KEY(), Date.now());
+const guideSeen = () => prefSeen('guide') || !!ls.get('guide:v1:' + prefOwner(), false);
+const markGuideSeen = () => markSeen('guide');
 const gAv = (name, color, cls = '') => `<span class="av ${cls}" style="background:${color}">${esc(initials(name))}</span>`;
 const GC = { you: '#3d6bff', jo: '#f08a24', ava: '#9b51e0', ben: '#14b8c4', cal: '#e0245e' };
 let gCalc = { side: 'y', price: 70, qty: 5 };
@@ -47,7 +62,7 @@ const GUIDE = [
   {
     id: 'coins', title: 'Coins and extras',
     vis: () => `<div class="gtiles"><div><b class="num">${fmtC(START)}</b><small>coins to start</small></div><div><b class="num">+${ALLOW}</b><small>every Monday</small></div><div><b>Bounties</b><small>seal a forecast early, earn coins if you're sharp</small></div><div><b>Bailout</b><small>under ${BROKE} free? borrow ${LOAN}, repay ${LOAN_OWE} from half of each win</small></div></div>`,
-    body: () => `<p>Coins are <b>pretend</b>: they can't be bought or cashed out. Your <b>free coins</b> are your balance minus whatever's held in live bets.</p><p><b>Secret forecasts</b> let you lock in what you really think. Nobody sees it until the market settles, and an accurate call sealed at least a day before anyone votes earns up to 50 bonus coins. Any real-life stake, like "loser buys coffee", is optional and just between the two of you.</p>`
+    body: () => `<p>Coins are <b>pretend</b>: they can't be bought or cashed out. Your <b>free coins</b> are your balance minus whatever's held in live bets.</p><p><b>Secret forecasts</b> let you lock in what you really think. Nobody sees it until the market settles, and an accurate call sealed at least a day before anyone votes earns up to 50 bonus coins. Any real-life stake, like "loser buys coffee", is optional and just between the two of you.</p><p class="gex">New in Update 2: <b>Rocket League jackpots</b>. <button type="button" class="lnk" data-act="rl-how">See how they work</button></p>`
   }
 ];
 
@@ -69,31 +84,36 @@ function paintCalc(el) {
 
 function openGuide(start = 0) {
   markGuideSeen(); schedule();
+  openTour(GUIDE, start, { kicker: 'How Side Bets works', finish: S.live || S.demo ? 'Start betting' : 'Got it', after: () => { if (S.live || S.demo) toast('Find this guide any time under "How it works".'); } });
+}
+// a step-by-step walkthrough. o: kicker, finish (last button), after() when finished, skip (show a Skip button), onSkip()
+function openTour(steps, start = 0, o = {}) {
   if ($('.gd-scrim')) return;
-  let i = typeof start === 'string' ? Math.max(0, GUIDE.findIndex(g => g.id === start)) : Math.max(0, Math.min(GUIDE.length - 1, start | 0));
+  let i = typeof start === 'string' ? Math.max(0, steps.findIndex(g => g.id === start)) : Math.max(0, Math.min(steps.length - 1, start | 0));
   const sc = document.createElement('div');
   sc.className = 'scrim gd-scrim';
-  sc.innerHTML = `<div class="sheet gd" role="dialog" aria-modal="true" aria-labelledby="gdT"><div class="gd-top"><div class="gd-dots" role="tablist" aria-label="Steps">${GUIDE.map((g, k) => `<button type="button" role="tab" data-gi="${k}" aria-label="Step ${k + 1}: ${esc(g.title)}"></button>`).join('')}</div><button type="button" class="x" id="gdX" aria-label="Close">×</button></div><div class="gd-stage" id="gdStage" aria-live="polite"></div><div class="gd-foot"><button type="button" class="btn ghost" id="gdBack">Back</button><span class="gd-n num" id="gdN"></span><button type="button" class="btn pri" id="gdNext">Next</button></div></div>`;
+  sc.innerHTML = `<div class="sheet gd${o.cls ? ' ' + o.cls : ''}" role="dialog" aria-modal="true" aria-labelledby="gdT"><div class="gd-top"><div class="gd-dots" role="tablist" aria-label="Steps">${steps.map((g, k) => `<button type="button" role="tab" data-gi="${k}" aria-label="Step ${k + 1}: ${esc(g.title)}"></button>`).join('')}</div>${o.skip ? '<button type="button" class="btn ghost sm gd-skip" id="gdSkip">Skip</button>' : ''}<button type="button" class="x" id="gdX" aria-label="Close">×</button></div><div class="gd-stage" id="gdStage" aria-live="polite"></div><div class="gd-foot"><button type="button" class="btn ghost" id="gdBack">Back</button><span class="gd-n num" id="gdN"></span><button type="button" class="btn pri" id="gdNext">Next</button></div></div>`;
   document.body.appendChild(sc);
   const stage = sc.querySelector('#gdStage'), back = sc.querySelector('#gdBack'), next = sc.querySelector('#gdNext');
   const go = (k, dir = 1) => {
-    i = Math.max(0, Math.min(GUIDE.length - 1, k));
-    const g = GUIDE[i];
-    stage.innerHTML = `<div class="gd-step ${dir < 0 ? 'back' : ''}"><div class="gd-vis">${g.vis()}</div><span class="gd-kick">How Side Bets works</span><h2 id="gdT">${esc(g.title)}</h2><div class="gd-body">${g.body()}</div></div>`;
+    i = Math.max(0, Math.min(steps.length - 1, k));
+    const g = steps[i];
+    stage.innerHTML = `<div class="gd-step ${dir < 0 ? 'back' : ''}"><div class="gd-vis">${g.vis()}</div><span class="gd-kick">${esc(o.kicker || 'How it works')}</span><h2 id="gdT">${esc(g.title)}</h2><div class="gd-body">${g.body()}</div></div>`;
     if (g.mount) g.mount(stage);
     $$('.gd-dots [data-gi]', sc).forEach((b, k) => { b.setAttribute('aria-selected', k === i); b.classList.toggle('done', k < i); });
-    sc.querySelector('#gdN').textContent = `${i + 1} / ${GUIDE.length}`;
+    sc.querySelector('#gdN').textContent = `${i + 1} / ${steps.length}`;
     back.style.visibility = i ? 'visible' : 'hidden';
-    next.textContent = i === GUIDE.length - 1 ? (S.live || S.demo ? 'Start betting' : 'Got it') : 'Next';
+    next.textContent = i === steps.length - 1 ? (o.finish || 'Got it') : 'Next';
     stage.scrollTop = 0;
   };
-  const close = () => { sc.classList.add('out'); document.removeEventListener('keydown', key, true); setTimeout(() => sc.remove(), 180); };
+  const close = () => { sc.classList.add('out'); document.removeEventListener('keydown', key, true); setTimeout(() => { sc.remove(); schedule(); }, 180); };
   const key = e => { if (e.key === 'Escape') { e.stopPropagation(); close(); } else if (e.key === 'ArrowRight' && !/INPUT/.test(document.activeElement.tagName)) go(i + 1); else if (e.key === 'ArrowLeft' && !/INPUT/.test(document.activeElement.tagName)) go(i - 1, -1); };
   document.addEventListener('keydown', key, true);
   sc.querySelector('#gdX').onclick = close;
+  if (o.skip) sc.querySelector('#gdSkip').onclick = () => { close(); if (o.onSkip) setTimeout(o.onSkip, 200); };
   sc.addEventListener('click', e => { if (e.target === sc) close(); const d = e.target.closest('[data-gi]'); if (d) go(+d.dataset.gi, +d.dataset.gi < i ? -1 : 1); });
   back.onclick = () => go(i - 1, -1);
-  next.onclick = () => { if (i === GUIDE.length - 1) { close(); if (S.live || S.demo) toast('Find this guide any time under "How it works".'); } else go(i + 1); };
+  next.onclick = () => { if (i === steps.length - 1) { close(); if (o.after) setTimeout(o.after, 200); } else go(i + 1); };
   let tx = null;
   stage.addEventListener('touchstart', e => { if (!e.target.closest('input')) tx = e.touches[0].clientX; }, { passive: true });
   stage.addEventListener('touchend', e => { if (tx == null) return; const dx = e.changedTouches[0].clientX - tx; tx = null; if (Math.abs(dx) > 60) dx < 0 ? go(i + 1) : go(i - 1, -1); });

@@ -458,8 +458,38 @@
     for (let i = 0; i < 4; i++) { bx += 12 + r() * 22; by += 40 + r() * 30; x.lineTo(bx, by); } x.stroke();
     x.restore();
   }
+  // a Rocket League picks card, drawn at 2x: who picked what, and the jackpot
+  SB.rlCard = d => {
+    const W = 1760, rows = d.rows || [], H = 560 + rows.length * 150 + (d.foot ? 90 : 0);
+    const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    const x = cv.getContext('2d');
+    const bg = x.createLinearGradient(0, 0, W, H); bg.addColorStop(0, '#111a2b'); bg.addColorStop(1, '#0c1f1a');
+    rr(x, 8, 8, W - 16, H - 16, 64); x.fillStyle = bg; x.fill();
+    x.lineWidth = 8; const bd = x.createLinearGradient(0, 0, W, H); bd.addColorStop(0, '#3d6bff'); bd.addColorStop(0.5, '#9b51e0'); bd.addColorStop(1, '#19d38f'); x.strokeStyle = bd; x.stroke();
+    x.textBaseline = 'alphabetic'; x.textAlign = 'left';
+    x.font = font(800, 52); x.fillStyle = '#ffd66b'; x.fillText(fit(x, (d.kicker || 'ROCKET LEAGUE JACKPOT').toUpperCase(), W - 200), 100, 150);
+    x.font = font(800, 92); x.fillStyle = '#fff'; x.fillText(fit(x, d.title || '', W - 200), 100, 262);
+    x.font = font(600, 50); x.fillStyle = 'rgba(234,242,255,0.7)'; x.fillText(fit(x, d.sub || '', W - 200), 100, 334);
+    // jackpot pill
+    rr(x, 100, 380, W - 200, 130, 40); x.fillStyle = 'rgba(255,214,107,0.12)'; x.fill();
+    x.font = font(800, 48); x.fillStyle = 'rgba(255,214,107,0.85)'; x.fillText(d.jackLabel || 'JACKPOT', 150, 462);
+    x.textAlign = 'right'; x.font = font(800, 84); x.fillStyle = '#ffd66b'; x.fillText(d.jack || '', W - 150, 474); x.textAlign = 'left';
+    rows.forEach((r, i) => {
+      const y = 560 + i * 150;
+      x.fillStyle = r.color || '#3d6bff'; x.beginPath(); x.arc(160, y + 60, 52, 0, Math.PI * 2); x.fill();
+      x.fillStyle = '#fff'; x.font = font(800, 46); x.textAlign = 'center'; x.fillText(String(r.initials || '?'), 160, y + 77); x.textAlign = 'left';
+      x.font = font(800, 58); x.fillStyle = '#fff'; x.fillText(fit(x, r.name || '', 560), 250, y + 80);
+      x.font = font(800, 50); const pw = x.measureText(r.pick || '').width + 80;
+      const px = W - 100 - pw - (r.tag ? x.measureText(r.tag).width + 40 : 0);
+      rr(x, px, y + 18, pw, 88, 44); x.fillStyle = r.hit ? '#19d38f' : r.hit === false ? 'rgba(255,255,255,0.1)' : 'rgba(155,81,224,0.35)'; x.fill();
+      x.fillStyle = r.hit ? '#05261b' : '#fff'; x.fillText(r.pick || '', px + 40, y + 80);
+      if (r.tag) { x.fillStyle = r.hit ? '#5ff0b0' : 'rgba(234,242,255,0.55)'; x.textAlign = 'right'; x.fillText(r.tag, W - 100, y + 80); x.textAlign = 'left'; }
+    });
+    if (d.foot) { x.font = font(600, 46); x.fillStyle = 'rgba(234,242,255,0.65)'; x.textAlign = 'center'; x.fillText(fit(x, d.foot, W - 200), W / 2, H - 70); }
+    return cv;
+  };
   SB.story = async (d, o = {}) => {
-    const slip = await SB.slip(d, 2, true, false);
+    const slip = o.card || await SB.slip(d, 2, true, false);
     const W = 1080, H = 1920, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
     const x = cv.getContext('2d'), r = rng((d && d.title) || 'side-bets');
     const g = x.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#0a0f1c'); g.addColorStop(0.55, '#08241c'); g.addColorStop(1, '#063b2a');
