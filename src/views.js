@@ -178,6 +178,32 @@ function readWhen(b, k) {
   return s;
 }
 const testTag = u => P(u) && P(u).test ? '<span class="ttag">Test</span>' : '';
+function confirmGlobal(m, accepting, onOk) {
+  const all = Object.keys(S.players).filter(u => !P(u).gone), cp = curProbs(m);
+  const odds = m.type === 'multi' ? outs(m).map(o => esc(o.label) + ' ' + Math.round(cp[o.id] ?? 0) + '%').join(' · ') : 'At ' + Math.round(cp.y ?? 0) + '%';
+  const nT = tradesOf(m.id).filter(t => t.status === 'matched').length, nC = Math.max(m._cc || 0, (commentIdx()[m.id] || []).length);
+  const sc = document.createElement('div');
+  sc.className = 'scrim confirm-scrim';
+  sc.innerHTML = `<div class="sheet cpost g" role="alertdialog" aria-modal="true" aria-label="Make this bet global"><div class="sb">
+    <div class="cfaces">${all.slice(0, 7).map(u => avatar(u, 'lg')).join('')}</div>
+    <span class="cbadge">1v1 → Everyone</span>
+    <h2>${accepting ? `Agree to take this global?` : `Ask ${esc(oppName(m))} to make this global?`}</h2>
+    <p class="note" style="margin:0;font-size:15px">All ${all.length} players will see it, plus its ${nT === 1 ? 'bet' : nT + ' bets'}${nC ? ` and ${nC === 1 ? 'comment' : nC + ' comments'}` : ''}, and anyone can bet on it. ${accepting ? 'This' : 'Once ' + esc(oppName(m)) + ' agrees, this'} can't be undone.</p>
+    <div class="csum"><b>${esc(m.title)}</b><span>${odds} · settles ${esc(settleStr(m))}</span></div>
+    ${accepting ? '' : '<div class="fld cgnote"><label for="cgNote">Note <span class="muted">(optional)</span></label><input id="cgNote" class="inp" maxlength="140" placeholder="Let everyone get in on this"></div>'}
+    <div class="row2"><button class="btn" id="cpBack">Go back</button><button class="btn pri cgo" id="cpOk" disabled><i></i><span>Confirm in 5</span></button></div>
+  </div></div>`;
+  document.body.appendChild(sc);
+  const ok = sc.querySelector('#cpOk'), lab = ok.querySelector('span');
+  let left = 5;
+  const tick = setInterval(() => { left--; if (left > 0) lab.textContent = 'Confirm in ' + left; else { clearInterval(tick); ok.disabled = false; lab.textContent = accepting ? 'Yes, make it global' : 'Send the request'; ok.classList.add('ready'); } }, 1000);
+  const close = () => { clearInterval(tick); sc.remove(); document.removeEventListener('keydown', key, true); };
+  const key = e => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
+  document.addEventListener('keydown', key, true);
+  sc.querySelector('#cpBack').onclick = close;
+  sc.addEventListener('click', e => { if (e.target === sc) close(); });
+  ok.onclick = () => { if (ok.disabled) return; const n = sc.querySelector('#cgNote'); const note = n ? n.value.trim() : ''; close(); onOk(note); };
+}
 function confirmPost(d, onOk) {
   const os = others(), oppU = d.opp, all = Object.keys(S.players);
   const g = d.scope === 'global';
@@ -603,6 +629,7 @@ function inboxRow(n) {
   if (n.k === 'pend') {
     const p = m.pending, who = esc(pname(p.by));
     if (p.kind === 'create') { what = `<b>${who}</b> ${m.createdBy === p.by ? 'proposed' : 'countered'} <b>${esc(m.title)}</b> at ${esc(fcPct(m, p.probs))}<div class="note">Settles ${settleStr(p.settleBy ? p : m)}${p.note ? ' · “' + esc(p.note) + '”' : ''}</div>${m.desc ? `<div class="note clamp2">${esc(m.desc)}</div>` : ''}`; acts = `<a class="btn sm" href="#m-${esc(m.id)}">Review terms</a><button class="btn sm solid-yes" data-act="accept-p" data-mid="${esc(m.id)}">Accept</button>`; }
+    else if (p.kind === 'scope') { what = `<b>${who}</b> wants to make <b>${esc(m.title)}</b> global so the whole group can see it and bet${p.note ? '<div class="note">“' + esc(p.note) + '”</div>' : ''}`; acts = `<button class="btn sm solid-yes" data-act="accept-p" data-mid="${esc(m.id)}">Accept</button><a class="btn sm" href="#m-${esc(m.id)}">Look first</a><button class="btn sm ghost" data-act="decline-p" data-mid="${esc(m.id)}">Decline</button>`; }
     else if (p.kind === 'date') { what = `<b>${who}</b> wants to change when <b>${esc(m.title)}</b> settles: <s class="muted">${settleStr(m)}</s> → <b>${settleStr(p)}</b>${p.note ? '<div class="note">“' + esc(p.note) + '”</div>' : ''}`; acts = `<button class="btn sm solid-yes" data-act="accept-p" data-mid="${esc(m.id)}">Accept</button><button class="btn sm" data-act="counter-p" data-mid="${esc(m.id)}">Other date</button><button class="btn sm ghost" data-act="decline-p" data-mid="${esc(m.id)}">Decline</button>`; }
     else { what = `<b>${who}</b> wants to move <b>${esc(m.title)}</b> to ${esc(fcPct(m, p.probs))}${p.note ? '<div class="note">“' + esc(p.note) + '”</div>' : ''}`; acts = `<button class="btn sm solid-yes" data-act="accept-p" data-mid="${esc(m.id)}">Accept</button><button class="btn sm" data-act="counter-p" data-mid="${esc(m.id)}">Counter</button><button class="btn sm ghost" data-act="decline-p" data-mid="${esc(m.id)}">Decline</button>`; }
   } else if (n.k === 'trade') {
@@ -782,7 +809,7 @@ function mountMarket(v, m) {
       <section class="blk"><h2>Trash talk</h2><div class="thread" id="dThread"></div>
         <form class="compose" id="compose"><input class="inp" id="cIn" maxlength="600" placeholder="${esc(TAUNTS[Math.floor(Math.random() * TAUNTS.length)])}" aria-label="Message" autocomplete="off"><button class="btn pri" type="submit">Send</button></form></section>
     </div>
-    <aside class="dside"><div id="dTicket"></div><div id="dSettle"></div><div id="dFc"></div><div id="dLine"></div><div id="dSlip"></div></aside></div></div>`;
+    <aside class="dside"><div id="dTicket"></div><div id="dSettle"></div><div id="dFc"></div><div id="dLine"></div><div id="dSlip"></div><div id="dScope"></div></aside></div></div>`;
   chartI = SB.chart ? SB.chart($('#fig'), chartOpts(m)) : null;
   $('#ranges').onclick = e => { const b = e.target.closest('[data-r]'); if (!b) return; R.range = b.dataset.r; $$('#ranges [data-r]').forEach(x => x.setAttribute('aria-pressed', x === b)); const mm = S.markets[m.id]; if (chartI && mm) chartI.set(chartOpts(mm)); };
   $('#compose').onsubmit = async e => {
@@ -875,10 +902,10 @@ function pendHTML(m) {
     const mine = p.by === me;
     const canAct = !mine && (inMarket(m) || (p.kind === 'create' && !(m.parties || [])[1]));
     const cur = curProbs(m);
-    const diff = p.kind === 'date' ? `<span>Settles <s>${settleStr(m)}</s> → <b>${settleStr(p)}</b></span>` : outs(m).map(x => { const a = p.kind === 'odds' ? cur[x.id] : null, b = (p.probs || {})[x.id]; return `<span>${m.type === 'multi' ? esc(x.label) + ' ' : 'Yes '}${a != null && a !== b ? `<s>${pct(a)}</s> → ` : ''}<b>${pct(b)}</b></span>`; }).join('');
-    const title = p.kind === 'create' ? (mine ? `Waiting for ${esc(isGlobal(m) ? 'someone' : oppName(m))} to accept your terms` : `${esc(pname(p.by))} ${m.createdBy === p.by ? 'proposed' : 'countered with'} these terms`) : p.kind === 'date' ? (mine ? `Waiting for ${esc(pname(o))} to accept the new settle date` : `${esc(pname(p.by))} wants to change the settle date`) : (mine ? `Waiting for ${esc(pname(o))} to accept your line move` : `${esc(pname(p.by))} wants to move the line`);
-    const acts = canAct && !S.readOnly ? `<button class="btn solid-yes" data-act="accept-p" data-mid="${esc(m.id)}">Accept</button><button class="btn" data-act="counter-p" data-mid="${esc(m.id)}">Counter</button><button class="btn ghost" data-act="decline-p" data-mid="${esc(m.id)}">Decline</button>`
-      : mine && !S.readOnly ? `<button class="btn" data-act="counter-p" data-mid="${esc(m.id)}">Edit</button><button class="btn ghost" data-act="withdraw-p" data-mid="${esc(m.id)}">Withdraw</button>` : '';
+    const diff = p.kind === 'scope' ? `<span><b>1v1</b> → <b>Everyone</b></span><span>${Object.keys(S.players).filter(u => !P(u).gone).length} players will see it and can bet</span>` : p.kind === 'date' ? `<span>Settles <s>${settleStr(m)}</s> → <b>${settleStr(p)}</b></span>` : outs(m).map(x => { const a = p.kind === 'odds' ? cur[x.id] : null, b = (p.probs || {})[x.id]; return `<span>${m.type === 'multi' ? esc(x.label) + ' ' : 'Yes '}${a != null && a !== b ? `<s>${pct(a)}</s> → ` : ''}<b>${pct(b)}</b></span>`; }).join('');
+    const title = p.kind === 'scope' ? (mine ? `Waiting for ${esc(pname(o))} to agree to make this global` : `${esc(pname(p.by))} wants to make this bet global`) : p.kind === 'create' ? (mine ? `Waiting for ${esc(isGlobal(m) ? 'someone' : oppName(m))} to accept your terms` : `${esc(pname(p.by))} ${m.createdBy === p.by ? 'proposed' : 'countered with'} these terms`) : p.kind === 'date' ? (mine ? `Waiting for ${esc(pname(o))} to accept the new settle date` : `${esc(pname(p.by))} wants to change the settle date`) : (mine ? `Waiting for ${esc(pname(o))} to accept your line move` : `${esc(pname(p.by))} wants to move the line`);
+    const acts = canAct && !S.readOnly ? `<button class="btn solid-yes" data-act="accept-p" data-mid="${esc(m.id)}">Accept</button>${p.kind === 'scope' ? '' : `<button class="btn" data-act="counter-p" data-mid="${esc(m.id)}">Counter</button>`}<button class="btn ghost" data-act="decline-p" data-mid="${esc(m.id)}">Decline</button>`
+      : mine && !S.readOnly ? `${p.kind === 'scope' ? '' : `<button class="btn" data-act="counter-p" data-mid="${esc(m.id)}">Edit</button>`}<button class="btn ghost" data-act="withdraw-p" data-mid="${esc(m.id)}">Withdraw</button>` : '';
     out.push(`<div class="pend"><h3>${title}</h3><div class="diff">${diff}${p.kind === 'create' ? `<span>Settles <b>${settleStr(p.settleBy ? p : m)}</b></span>` : ''}</div>${p.kind === 'create' && p.criteria && p.criteria !== m.criteria ? `<div class="note">Edited terms: ${esc(p.criteria)}</div>` : ''}${p.note ? `<div class="note">“${esc(p.note)}”</div>` : ''}<div class="acts">${acts}</div></div>`);
   }
   for (const t of tradesOf(m.id).filter(t => t.status === 'offered' && (t.yes === me || t.no === me || (t.open && inMarket(m))) && status(m) === 'open')) {
@@ -964,7 +991,7 @@ function renderMarket(v) {
   if (mounted !== 'm:' + m.id) mountMarket(v, m);
   const st = status(m), cp = curProbs(m), r = result(m);
   const rn = (m.renames || []).slice(-1)[0];
-  region($('#dHead'), JSON.stringify([parties(m), m.scope, m.dates, m.title, m.desc, m.cat, st, m.parties, m.settleBy, m.settleTs, S.vx.players, m.createdBy, m.renames, S.readOnly]), `<div class="dhero" style="--tc:${CATS[m.cat] || '#8a94a3'}"><div class="dhead">${catChip(m.cat)}${scopeChip(m)}${stChip(m)}${canRename(m) ? `<button class="btn sm ghost rnbtn" data-act="rename" data-mid="${esc(m.id)}"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>Edit</button>` : ''}</div><h1 class="dtitle">${esc(m.title)}</h1>${m.desc ? `<p class="dctx">${esc(m.desc)}</p>` : ''}<div class="dmeta">${vsLine(m)}<span>Settles <b>${settleStr(m)}</b>${st === 'open' ? ` · <span class="cd" data-until="${settleT(m)}">${until(settleT(m))}</span>` : ''}</span>${rn ? `<span>Renamed by ${esc(pname(rn.by))} ${ago(rn.at)} · was “${esc(rn.from)}”</span>` : ''}${(m.dates || []).length ? `<span>Date moved from ${esc(/^\d{4}-\d\d-\d\d$/.test(m.dates[m.dates.length - 1].from) ? dayStr(parseDay(m.dates[m.dates.length - 1].from)) : m.dates[m.dates.length - 1].from)}</span>` : ''}</div></div>`);
+  region($('#dHead'), JSON.stringify([parties(m), m.scope, m.dates, m.scopes, m.title, m.desc, m.cat, st, m.parties, m.settleBy, m.settleTs, S.vx.players, m.createdBy, m.renames, S.readOnly]), `<div class="dhero" style="--tc:${CATS[m.cat] || '#8a94a3'}"><div class="dhead">${catChip(m.cat)}${scopeChip(m)}${stChip(m)}${canRename(m) ? `<button class="btn sm ghost rnbtn" data-act="rename" data-mid="${esc(m.id)}"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>Edit</button>` : ''}</div><h1 class="dtitle">${esc(m.title)}</h1>${m.desc ? `<p class="dctx">${esc(m.desc)}</p>` : ''}<div class="dmeta">${vsLine(m)}<span>Settles <b>${settleStr(m)}</b>${st === 'open' ? ` · <span class="cd" data-until="${settleT(m)}">${until(settleT(m))}</span>` : ''}</span>${rn ? `<span>Renamed by ${esc(pname(rn.by))} ${ago(rn.at)} · was “${esc(rn.from)}”</span>` : ''}${(m.scopes || []).length ? `<span>Went global ${ago(m.scopes[m.scopes.length - 1].at)}: ${esc(pname(m.scopes[m.scopes.length - 1].by))} asked, ${esc(pname(m.scopes[m.scopes.length - 1].ok))} agreed</span>` : ''}${(m.dates || []).length ? `<span>Date moved from ${esc(/^\d{4}-\d\d-\d\d$/.test(m.dates[m.dates.length - 1].from) ? dayStr(parseDay(m.dates[m.dates.length - 1].from)) : m.dates[m.dates.length - 1].from)}</span>` : ''}</div></div>`);
   region($('#dPend'), JSON.stringify([m.pending, m.votes, m.declined, tradesOf(m.id).filter(t => t.status === 'offered'), st, S.vx.players, S.readOnly]), pendHTML(m));
   const oddsSig = JSON.stringify([cp, st, r, m.type]);
   region($('#dOdds'), oddsSig, m.type === 'multi'
@@ -984,6 +1011,7 @@ function renderMarket(v) {
   region($('#dSettle'), JSON.stringify([m.votes, st, m.parties, S.vx.players, S.readOnly, st === 'settled' ? tradesOf(m.id) : 0]), settleHTML(m));
   region($('#dFc'), JSON.stringify([S.myFc[m.id], fcEdit, st, Object.values(S.seals).filter(s => s && s.marketId === m.id), Object.values(S.reveals).filter(x => x && x.marketId === m.id), Object.keys(m.votes || {}).filter(k => m.votes[k]), !!P(S.me), st === 'settled' ? 1 : 0]), fcHTML(m), el => $$('input[type=range]', el).forEach(paint));
   region($('#dLine'), JSON.stringify([tradable(m), !!m.pending, m.id, st === 'open' ? cp : 0]), lineHTML(m), el => $$('input[type=range]', el).forEach(paint));
+  region($('#dScope'), JSON.stringify([canGoGlobal(m), S.readOnly]), canGoGlobal(m) && !S.readOnly ? `<div class="goglob"><button class="btn" style="width:100%" data-act="go-global" data-mid="${esc(m.id)}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>Make it global</button><p class="note">Opens it to the whole group. ${esc(oppName(m))} has to agree.</p></div>` : '');
   region($('#dSlip'), m.id, `<button class="btn" style="width:100%" data-act="slip" data-mid="${esc(m.id)}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/></svg>Share a bet slip</button>`);
 }
 
@@ -1300,10 +1328,11 @@ document.addEventListener('click', async e => {
         if (route.v === 'market' && route.id === m.id && T) { T = ticketDefaults(m, a.dataset.side, a.dataset.oid); T.qty = 10; renderMarket($('#view')); syncTicket(); $('#dTicket').scrollIntoView({ behavior: 'smooth', block: 'center' }); }
         else { pendingTicket = { mid: m.id, side: a.dataset.side, oid: a.dataset.oid }; location.hash = 'm-' + m.id; }
         break;
-      case 'accept-p': if (m && guard()) { const k = m.pending.kind; await act.acceptPending(m); stamp(k === 'create' ? 'Deal!' : k === 'date' ? 'New date!' : 'Locked in', k === 'create' ? '#3d6bff' : k === 'date' ? '#9b51e0' : 'var(--yes)'); } break;
+      case 'accept-p': if (m && guard() && m.pending && m.pending.kind === 'scope') { confirmGlobal(m, true, async () => { try { await act.acceptPending(m); stamp('Gone global!', '#ffc43d'); toast("It's global. Everyone in the group can see it and bet."); SB.confetti && SB.confetti({ colors: ['#ffc43d', '#3d6bff', '#00a368'] }); } catch (err) { /* shown */ } }); }
+      else if (m && guard()) { const k = m.pending.kind; await act.acceptPending(m); stamp(k === 'create' ? 'Deal!' : k === 'date' ? 'New date!' : 'Locked in', k === 'create' ? '#3d6bff' : k === 'date' ? '#9b51e0' : 'var(--yes)'); } break;
       case 'counter-p': if (m && guard()) openCounterPending(m); break;
-      case 'decline-p': if (m && guard()) confirmSheet(m.pending.kind === 'create' ? 'Decline this market?' : m.pending.kind === 'date' ? 'Keep the current date?' : 'Decline the line move?', m.pending.kind === 'create' ? 'It gets archived and nobody can bet on it.' : m.pending.kind === 'date' ? 'The settle date stays ' + settleStr(m) + '.' : 'The odds stay where they are.', 'Decline', () => act.declinePending(m), true); break;
-      case 'withdraw-p': if (m && guard()) confirmSheet('Withdraw your proposal?', m.pending.kind === 'create' ? 'The market gets archived.' : m.pending.kind === 'date' ? 'The settle date stays ' + settleStr(m) + '.' : 'The odds stay where they are.', 'Withdraw', () => act.declinePending(m), true); break;
+      case 'decline-p': if (m && guard()) confirmSheet(m.pending.kind === 'scope' ? 'Keep it a 1v1?' : m.pending.kind === 'create' ? 'Decline this market?' : m.pending.kind === 'date' ? 'Keep the current date?' : 'Decline the line move?', m.pending.kind === 'scope' ? 'It stays private between you two.' : m.pending.kind === 'create' ? 'It gets archived and nobody can bet on it.' : m.pending.kind === 'date' ? 'The settle date stays ' + settleStr(m) + '.' : 'The odds stay where they are.', 'Decline', () => act.declinePending(m), true); break;
+      case 'withdraw-p': if (m && guard()) confirmSheet('Withdraw your proposal?', m.pending.kind === 'scope' ? 'It stays a private 1v1.' : m.pending.kind === 'create' ? 'The market gets archived.' : m.pending.kind === 'date' ? 'The settle date stays ' + settleStr(m) + '.' : 'The odds stay where they are.', 'Withdraw', () => act.declinePending(m), true); break;
       case 'accept-t': if (t && guard()) { await act.acceptTrade(t); stamp("Bet's on!", 'var(--yes)'); } break;
       case 'counter-t': if (t && guard()) openCounterTrade(t); break;
       case 'decline-t': if (t && guard()) await act.declineTrade(t); break;
@@ -1323,6 +1352,7 @@ document.addEventListener('click', async e => {
       case 'f-st': F.st = a.dataset.v; saveF(); render(); break;
       case 'f-cat': F.cat = a.dataset.v; saveF(); render(); break;
       case 'fc-edit': fcEdit = true; render(); break;
+      case 'go-global': if (m && guard()) { if (!canGoGlobal(m)) { toast(m.pending ? 'Sort out the other proposal on this bet first.' : "This bet can't go global right now."); break; } confirmGlobal(m, false, note => act.proposeGlobal(m, note).catch(() => {})); } break;
       case 'more-thread': threadShow += 80; render(); break;
       case 'more-live': liveShow += 24; render(); break;
       case 'inbox-all': inboxAll = true; render(); break;

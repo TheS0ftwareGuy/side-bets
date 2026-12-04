@@ -154,6 +154,15 @@ async function fetchThread(mid) {
   bump('comments'); schedule();
 }
 
+async function fetchMarketKids(mid) {
+  if (!supa || !S.group) return;
+  try {
+    const g = S.group, res = await Promise.all(['trades', 'comments', 'seals', 'reveals', 'ious'].map(t => supa.from(t).select('id,data').eq('market_id', mid).limit(1000)));
+    if (g !== S.group) return;
+    ['trades', 'comments', 'seals', 'reveals', 'ious'].forEach((t, i) => { for (const r of (res[i].data || [])) if (!S[t][r.id]) S[t][r.id] = docOf(t, r); bump(t); });
+    schedule();
+  } catch (e) { /* the next refresh picks it up */ }
+}
 let revealT = 0;
 const revealSoon = () => { clearTimeout(revealT); revealT = setTimeout(() => { try { autoReveal(); } catch (e) { /* retried on next change */ } }, 600); };
 function onRow(t, p) {
@@ -181,7 +190,9 @@ function onRow(t, p) {
     else {
       if (row.group_id !== S.group) return;
       if (row.data == null || (p.errors && p.errors.length)) { resync(t, row.id); return; }
+      const fresh = t === 'markets' && ev === 'UPDATE' && !S.markets[row.id];
       serverPut(t, row.id, docOf(t, row));
+      if (fresh) fetchMarketKids(row.id); // a 1v1 just went global: load the bets and chat we couldn't see before
     }
     if (t === 'markets' || t === 'reveals') revealSoon();
   }

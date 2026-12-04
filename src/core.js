@@ -277,6 +277,10 @@ function needs() {
 }
 const needsIds = () => new Set(needs().map(n => n.m && n.m.id).filter(Boolean));
 
+// a live, private 1v1 between two players, nobody has voted on the result yet, and nothing else is waiting
+const canGoGlobal = m => !!m && !isGlobal(m) && m.accepted && !m.declined && !m.pending && (m.parties || []).filter(Boolean).length === 2
+  && isParty(m) && ['open', 'due'].includes(status(m)) && !Object.values(m.votes || {}).some(v => v && v.res);
+
 // ---------- actions ----------
 const now = () => Date.now();
 const act = {
@@ -300,6 +304,8 @@ const act = {
       const other = m.createdBy === S.me ? (m.parties || [])[1] : S.me;
       await write('markets', m.id, 'update', { accepted: true, parties: [m.createdBy, other], pending: null, criteria: p.criteria || m.criteria, ...settleOf(p.settleBy ? p : m), history: [...(m.history || []), { t, probs: p.probs, by: p.by, ok: S.me, kind: 'open', note: 'Terms agreed' }] });
       toast('Shook on it. Market is live.'); SB.confetti && SB.confetti();
+    } else if (p.kind === 'scope') {
+      await write('markets', m.id, 'update', { scope: 'global', pending: null, scopes: [...(m.scopes || []), { from: 'duel', to: 'global', by: p.by, ok: S.me, at: t }].slice(-5) });
     } else if (p.kind === 'date') {
       await write('markets', m.id, 'update', { ...settleOf(p), pending: null, dates: [...(m.dates || []), { from: settleStr(m), to: settleStr(p), by: p.by, ok: S.me, at: t }].slice(-10) });
       toast('Settle date moved to ' + settleStr(p) + '.');
@@ -324,6 +330,12 @@ const act = {
     if (parties(m).length < 2) { await write('markets', m.id, 'update', { ...st, dates: [...(m.dates || []), { from: settleStr(m), to: settleStr(st), by: S.me, ok: S.me, at: now() }].slice(-10) }); return toast('Settle date updated.'); }
     await write('markets', m.id, 'update', { pending: { kind: 'date', by: S.me, at: now(), probs: null, criteria: null, ...st, note: note || '' } });
     toast('New settle date sent to ' + oppName(m) + ' to accept.');
+  },
+  // a private 1v1 can go public to the whole group, but only if both players agree
+  async proposeGlobal(m, note) {
+    if (!canGoGlobal(m)) return toast("This bet can't go global right now.");
+    await write('markets', m.id, 'update', { pending: { kind: 'scope', to: 'global', by: S.me, at: now(), probs: null, criteria: null, settleBy: null, note: note || '' } });
+    toast('Sent to ' + oppName(m) + '. It goes global once they agree.');
   },
   async proposeOdds(m, probs, note) {
     await write('markets', m.id, 'update', { pending: { kind: 'odds', by: S.me, at: now(), probs, criteria: null, settleBy: null, note: note || '' } });

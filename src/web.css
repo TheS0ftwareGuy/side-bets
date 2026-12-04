@@ -181,3 +181,7 @@ body.gated{background:#070b16}
 .nop>span{min-width:0;flex:1}.nop b{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14.5px}
 .nop small{display:block;color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .nop i{opacity:0;transition:opacity .15s;color:var(--gold)}.nop i .bolt{width:18px;height:18px}.nop:hover i{opacity:1}
+
+/* 1v1 → global */
+.goglob{margin-top:10px}.goglob .note{margin:6px 2px 0;font-size:12.5px}
+.cpost .cgnote{width:100%;text-align:left;margin-top:4px}.cpost .cgnote .inp{width:100%}
