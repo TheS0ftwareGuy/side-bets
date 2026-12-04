@@ -1,0 +1,442 @@
+(() => {
+  const SB = window.SB = window.SB || {};
+  const NS = 'http://www.w3.org/2000/svg';
+  const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const DAY = 864e5;
+  const SPAN = { '1w': 7 * DAY, '1m': 30 * DAY, '3m': 91 * DAY };
+  const RM = () => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; } };
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const fmtDate = (t, long) => {
+    const d = new Date(t);
+    return long ? `${MON[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}` : `${MON[d.getMonth()]} ${d.getDate()}`;
+  };
+  const fmtTime = t => {
+    const d = new Date(t); let h = d.getHours();
+    const ap = h >= 12 ? 'PM' : 'AM'; h = h % 12 || 12;
+    return `${h}:${String(d.getMinutes()).padStart(2, '0')} ${ap}`;
+  };
+  const resolveColor = c => {
+    try {
+      const s = document.createElement('span');
+      s.style.cssText = 'position:absolute;visibility:hidden;pointer-events:none';
+      s.style.color = c; document.body.appendChild(s);
+      const v = getComputedStyle(s).color; s.remove(); return v || c;
+    } catch (e) { return c; }
+  };
+  SB.esc = esc; SB.fmtDate = fmtDate; SB.fmtTime = fmtTime; SB.resolveColor = resolveColor;
+
+  const niceStep = (range, n) => {
+    const raw = range / n, p = Math.pow(10, Math.floor(Math.log10(raw))), e = raw / p;
+    return p * (e >= 7.5 ? 10 : e >= 3.5 ? 5 : e >= 1.5 ? 2 : 1);
+  };
+  const compact = v => {
+    const a = Math.abs(v);
+    if (a >= 1e6) return +(v / 1e6).toFixed(1) + 'M';
+    if (a >= 1e4) return Math.round(v / 1e3) + 'k';
+    if (a >= 1e3) return +(v / 1e3).toFixed(1) + 'k';
+    return String(Math.round(v));
+  };
+  const stepPath = (pts, X, Y, xEnd) => {
+    let d = `M${X(pts[0].t).toFixed(1)},${Y(pts[0].v).toFixed(1)}`;
+    for (let i = 1; i < pts.length; i++) d += `H${X(pts[i].t).toFixed(1)}V${Y(pts[i].v).toFixed(1)}`;
+    return d + `H${xEnd.toFixed(1)}`;
+  };
+  const clean = points => (points || []).filter(p => p && Number.isFinite(p.t) && Number.isFinite(p.v)).slice().sort((a, b) => a.t - b.t);
+  const clip = (points, x0, x1) => {
+    let carry = null; const out = [];
+    for (const p of clean(points)) { if (p.t < x0) carry = p; else if (p.t <= x1) out.push(p); }
+    if (carry && (!out.length || out[0].t > x0)) out.unshift({ t: x0, v: carry.v });
+    return out;
+  };
+  const xTicks = (x0, x1, W, narrow) => {
+    const span = x1 - x0;
+    const n = Math.max(2, Math.min(6, Math.floor(W / (narrow ? 90 : 120))));
+    const f = span > 2.5 * 365 * DAY ? t => String(new Date(t).getFullYear())
+      : span > 200 * DAY ? t => { const d = new Date(t); return narrow ? `${MON[d.getMonth()]} '${String(d.getFullYear()).slice(2)}` : `${MON[d.getMonth()]} ${d.getFullYear()}`; }
+      : span > 1.5 * DAY ? t => fmtDate(t) : t => fmtTime(t);
+    let ts = Array.from({ length: n }, (_, i) => x0 + span * i / (n - 1));
+    if (narrow && ts.length > 2) ts = ts.filter((_, i) => i % 2 === 0 || i === ts.length - 1);
+    const out = [];
+    for (const t of ts) { const label = f(t); if (!out.length || out[out.length - 1].label !== label) out.push({ t, label }); }
+    return out;
+  };
+
+  /* ---------- odds chart ---------- */
+  SB.chart = (el, opts) => {
+    const svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('class', 'sb-chart');
+    const tip = document.createElement('div');
+    tip.className = 'sb-tip'; tip.setAttribute('aria-hidden', 'true');
+    el.appendChild(svg); el.appendChild(tip);
+    const gid = 'sbg' + Math.random().toString(36).slice(2, 8);
+    const DEF = { series: [], markers: [], range: 'all', mode: 'pct', animate: true };
+    let o = DEF, key = null, g = null, lw = -1, lh = -1, hideT = 0;
+
+    const hide = () => {
+      tip.classList.remove('on');
+      const c = svg.querySelector('.sb-cross'); if (c) c.style.display = 'none';
+    };
+    const place = (x, y) => {
+      tip.classList.add('on');
+      const tw = tip.offsetWidth, th = tip.offsetHeight, W = el.clientWidth, H = el.clientHeight;
+      let left = x + 14; if (left + tw > W - 4) left = x - 14 - tw;
+      tip.style.left = Math.max(4, left) + 'px';
+      tip.style.top = Math.max(4, Math.min(y, H - th - 4)) + 'px';
+    };
+
+    const draw = anim => {
+      const W = el.clientWidth, H = el.clientHeight; lw = W; lh = H;
+      if (!W || !H) return;
+      hide();
+      const narrow = W < 520, pct = o.mode !== 'auto';
+      const fmt = o.fmt || (pct ? v => Math.round(v) + '%' : v => Math.round(v).toLocaleString());
+      const src = (o.series || []).filter(s => s && clean(s.points).length);
+      if (!src.length) {
+        svg.innerHTML = `<text class="sb-empty" x="${W / 2}" y="${H / 2}" text-anchor="middle" dominant-baseline="middle">No odds history yet</text>`;
+        g = null; return;
+      }
+      const endT = Number.isFinite(o.endT) ? o.endT : Date.now();
+      const allT = src.flatMap(s => clean(s.points).map(p => p.t));
+      const firstT = Math.min(...allT);
+      const x1 = Math.max(endT, ...allT);
+      let x0 = SPAN[o.range] ? Math.max(firstT, x1 - SPAN[o.range]) : firstT;
+      if (x1 - x0 < 6e4) x0 = x1 - 6e4;
+      const lines = src.map(s => ({ s, c: esc(s.color || 'var(--yes)'), pts: clip(s.points, x0, x1) })).filter(l => l.pts.length);
+      let y0 = 0, y1 = 100, ticks = [0, 25, 50, 75, 100];
+      if (!pct) {
+        const vs = lines.flatMap(l => l.pts.map(p => p.v)).concat(0);
+        let lo = Math.min(...vs), hi = Math.max(...vs);
+        if (hi - lo < 1e-9) { hi += 10; lo -= 10; }
+        const st = niceStep(hi - lo, Math.max(2, Math.min(5, Math.floor((H - 36) / 48))));
+        y0 = Math.floor(lo / st) * st; y1 = Math.ceil(hi / st) * st; ticks = [];
+        for (let v = y0; v <= y1 + st / 2; v += st) ticks.push(+v.toFixed(6));
+      }
+      const M = { l: 6, r: narrow ? 50 : 62, t: 12, b: 24 };
+      const pw = Math.max(10, W - M.l - M.r), ph = Math.max(10, H - M.t - M.b);
+      const X = t => M.l + (t - x0) / (x1 - x0) * pw;
+      const Y = v => M.t + (1 - (v - y0) / (y1 - y0)) * ph;
+      const xe = X(x1);
+      const c0 = lines[0].c;
+      let h = `<defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:${c0};stop-opacity:.18"/><stop offset="1" style="stop-color:${c0};stop-opacity:0"/></linearGradient></defs>`;
+      h += ticks.map(v => {
+        const y = Y(v).toFixed(1);
+        return `<line class="sb-grid${!pct && v === 0 ? ' sb-zero' : ''}" x1="${M.l}" x2="${W - M.r + 4}" y1="${y}" y2="${y}"/><text class="sb-yl" x="${W - M.r + 10}" y="${y}" dominant-baseline="middle">${esc(pct ? v + '%' : compact(v))}</text>`;
+      }).join('');
+      h += xTicks(x0, x1, pw, narrow).map((k, i, a) => `<text class="sb-xl" x="${X(k.t).toFixed(1)}" y="${H - 6}" text-anchor="${i === 0 ? 'start' : i === a.length - 1 ? 'end' : 'middle'}">${esc(k.label)}</text>`).join('');
+      const L0 = lines[0];
+      h += `<path class="sb-area" d="${stepPath(L0.pts, X, Y, xe)}V${Y(Math.max(y0, Math.min(y1, 0))).toFixed(1)}H${X(L0.pts[0].t).toFixed(1)}Z" style="fill:url(#${gid})"/>`;
+      h += lines.map((l, i) => ({ l, i })).reverse().map(({ l, i }) => `<path class="sb-line" data-i="${i}" d="${stepPath(l.pts, X, Y, xe)}" style="stroke:${l.c}"/>`).join('');
+      const mk = (o.markers || []).filter(m => m && Number.isFinite(m.t) && Number.isFinite(m.v) && m.t >= x0 && m.t <= x1)
+        .map(m => ({ x: X(m.t), y: Y(Math.max(y0, Math.min(y1, m.v))), m }));
+      h += mk.map((k, i) => `<circle class="sb-mk" data-m="${i}" cx="${k.x.toFixed(1)}" cy="${k.y.toFixed(1)}" r="5" style="fill:${esc(k.m.color || 'var(--ink)')}"/>`).join('');
+      const ends = lines.map(l => { const v = l.pts[l.pts.length - 1].v; return { l, v, y: Y(v), py: Y(v), label: fmt(v) }; });
+      h += ends.map(e => `<circle class="sb-pulse" cx="${xe.toFixed(1)}" cy="${e.y.toFixed(1)}" r="4" style="fill:${e.l.c}"/><circle class="sb-end" cx="${xe.toFixed(1)}" cy="${e.y.toFixed(1)}" r="4" style="fill:${e.l.c}"/>`).join('');
+      const PH = 20, GAP = 2, pills = ends.slice().sort((a, b) => a.py - b.py);
+      const minY = PH / 2 + 1, maxY = H - M.b + 4 - PH / 2;
+      for (let i = 0; i < pills.length; i++) pills[i].py = Math.max(pills[i].py, i ? pills[i - 1].py + PH + GAP : minY);
+      for (let i = pills.length - 1; i >= 0; i--) pills[i].py = Math.min(pills[i].py, i < pills.length - 1 ? pills[i + 1].py - PH - GAP : maxY);
+      h += pills.map(p => {
+        const w = Math.max(M.r - 6, String(p.label).length * 7.2 + 14), x = W - 2 - w;
+        return `<g class="sb-pill"><rect x="${x.toFixed(1)}" y="${(p.py - PH / 2).toFixed(1)}" width="${w.toFixed(1)}" height="${PH}" rx="${PH / 2}" style="fill:${p.l.c}"/><text x="${(x + w / 2).toFixed(1)}" y="${p.py.toFixed(1)}" text-anchor="middle" dominant-baseline="central">${esc(p.label)}</text></g>`;
+      }).join('');
+      h += `<g class="sb-cross" style="display:none"><line y1="${M.t}" y2="${M.t + ph}"/>${lines.map(l => `<circle r="4" style="fill:${l.c}"/>`).join('')}</g>`;
+      svg.innerHTML = h;
+      g = { X, Y, x0, x1, M, pw, lines, mk, fmt, narrow };
+      if (anim) {
+        svg.querySelectorAll('.sb-line').forEach(p => {
+          const len = p.getTotalLength();
+          p.style.strokeDasharray = len + ' ' + len;
+          const a = p.animate([{ strokeDashoffset: len }, { strokeDashoffset: 0 }], { duration: 900, easing: 'cubic-bezier(.2,.7,.2,1)' });
+          a.onfinish = () => { p.style.strokeDasharray = ''; };
+        });
+        const fade = (sel, delay) => svg.querySelectorAll(sel).forEach(n => n.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 450, delay, fill: 'backwards', easing: 'ease-out' }));
+        fade('.sb-area', 250); fade('.sb-mk', 700); fade('.sb-pill', 750); fade('.sb-end', 750);
+      }
+    };
+
+    const onMove = e => {
+      if (!g) return;
+      clearTimeout(hideT);
+      const r = svg.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top;
+      const cross = svg.querySelector('.sb-cross');
+      const rad = e.pointerType === 'touch' ? 18 : 10;
+      let best = null;
+      for (const k of g.mk) { const d = (k.x - px) ** 2 + (k.y - py) ** 2; if (d < rad * rad && (!best || d < best.d)) best = { k, d }; }
+      if (best) {
+        cross.style.display = 'none';
+        const m = best.k.m;
+        tip.innerHTML = `<div class="m"><i style="background:${esc(m.color || 'var(--ink)')}"></i><span>${esc(m.label || '')}</span></div><div class="d">${esc(fmtDate(m.t, true) + ' · ' + fmtTime(m.t))}</div>`;
+        place(best.k.x, best.k.y + 12); return;
+      }
+      if (px < g.M.l || px > g.M.l + g.pw) { hide(); return; }
+      const t = g.x0 + (px - g.M.l) / g.pw * (g.x1 - g.x0);
+      const line = cross.querySelector('line'), dots = cross.querySelectorAll('circle'), rows = [];
+      cross.style.display = '';
+      line.setAttribute('x1', px); line.setAttribute('x2', px);
+      g.lines.forEach((l, i) => {
+        let v = null;
+        for (const p of l.pts) { if (p.t <= t) v = p.v; else break; }
+        if (v == null) { dots[i].style.display = 'none'; return; }
+        dots[i].style.display = ''; dots[i].setAttribute('cx', px); dots[i].setAttribute('cy', g.Y(v));
+        rows.push({ l, v });
+      });
+      rows.sort((a, b) => b.v - a.v);
+      const lab = s => g.narrow && s.length > 16 ? s.slice(0, 15) + '…' : s;
+      tip.innerHTML = `<div class="d">${esc(fmtDate(t, true) + ' · ' + fmtTime(t))}</div>` +
+        rows.map(x => `<div class="r"><span class="k"><i style="background:${x.l.c}"></i>${esc(lab(String(x.l.s.label || '')))}</span><b>${esc(g.fmt(x.v))}</b></div>`).join('');
+      place(px, 8);
+    };
+    const onLeave = e => { if (e.pointerType === 'touch') { clearTimeout(hideT); hideT = setTimeout(hide, 2500); } else hide(); };
+    svg.addEventListener('pointermove', onMove);
+    svg.addEventListener('pointerdown', onMove);
+    svg.addEventListener('pointerleave', onLeave);
+    svg.addEventListener('pointercancel', onLeave);
+
+    const chartRO = new ResizeObserver(() => { if (el.clientWidth === lw && el.clientHeight === lh) return; draw(false); });
+    chartRO.observe(el);
+    const api = {
+      set(n) {
+        o = Object.assign({}, DEF, n || {});
+        const k = o.range + '|' + (o.series || []).map(s => s && s.id).join(',');
+        const anim = o.animate !== false && k !== key && !RM();
+        key = k; draw(anim);
+      },
+      destroy() { chartRO.disconnect(); clearTimeout(hideT); svg.remove(); tip.remove(); }
+    };
+    api.set(opts);
+    return api;
+  };
+
+  /* ---------- sparkline ---------- */
+  let sparkN = 0;
+  SB.spark = (points, color = 'var(--yes)', w = 132, h = 40) => {
+    const c = esc(color), id = 'sbs' + (++sparkN) + Math.random().toString(36).slice(2, 5);
+    const pts = clean(points);
+    const head = `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true">`;
+    const dot = (x, y) => `<path d="M${x.toFixed(1)},${y.toFixed(1)}h0" style="stroke:${c};stroke-width:6;stroke-linecap:round;fill:none" vector-effect="non-scaling-stroke"/>`;
+    const line = d => `<path d="${d}" style="stroke:${c};stroke-width:2;fill:none;stroke-linejoin:round" vector-effect="non-scaling-stroke"/>`;
+    if (pts.length < 2) { const y = h / 2; return head + line(`M2,${y}H${w - 4}`) + dot(w - 4, y) + '</svg>'; }
+    const vs = pts.map(p => p.v);
+    let lo = Math.min(...vs), hi = Math.max(...vs);
+    const inPct = lo >= 0 && hi <= 100, pad = Math.max((hi - lo) * 0.2, 3);
+    lo -= pad; hi += pad;
+    if (inPct) { lo = Math.max(0, lo); hi = Math.min(100, hi); }
+    if (hi <= lo) hi = lo + 1;
+    const t0 = pts[0].t, t1 = Math.max(pts[pts.length - 1].t, Date.now());
+    const X = t => 2 + (t - t0) / ((t1 - t0) || 1) * (w - 6);
+    const Y = v => 3 + (1 - (v - lo) / (hi - lo)) * (h - 6);
+    const d = stepPath(pts, X, Y, w - 4);
+    return head + `<defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:${c};stop-opacity:.22"/><stop offset="1" style="stop-color:${c};stop-opacity:0"/></linearGradient></defs>` +
+      `<path d="${d}V${h}H2Z" style="fill:url(#${id})"/>` + line(d) + dot(w - 4, Y(pts[pts.length - 1].v)) + '</svg>';
+  };
+
+  /* ---------- confetti ---------- */
+  SB.confetti = (opt = {}) => {
+    if (RM()) return;
+    const W = innerWidth, H = innerHeight, dpr = Math.min(2, window.devicePixelRatio || 1);
+    const cv = document.createElement('canvas');
+    cv.width = W * dpr; cv.height = H * dpr;
+    cv.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:9999';
+    document.body.appendChild(cv);
+    const ctx = cv.getContext('2d'); ctx.scale(dpr, dpr);
+    const cols = (opt.colors && opt.colors.length ? opt.colors : ['var(--yes)', 'var(--brand)', '#ffc43d', '#3d6bff', '#ff5c86']).map(resolveColor);
+    const ox = Number.isFinite(opt.x) ? opt.x : W / 2, oy = Number.isFinite(opt.y) ? opt.y : Math.min(120, H * 0.15);
+    const P = Array.from({ length: 140 }, () => {
+      const a = Math.random() * Math.PI * 2, sp = 4 + Math.random() * 9;
+      return { x: ox, y: oy, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 5, r: Math.random() * Math.PI, vr: (Math.random() - 0.5) * 0.3,
+        w: 6 + Math.random() * 7, h: 4 + Math.random() * 6, c: cols[Math.floor(Math.random() * cols.length)], round: Math.random() < 0.35 };
+    });
+    const t0 = performance.now();
+    const tick = now => {
+      const el = now - t0, a = el > 1800 ? Math.max(0, 1 - (el - 1800) / 600) : 1;
+      ctx.clearRect(0, 0, W, H);
+      for (const p of P) {
+        p.vx *= 0.985; p.vy = p.vy * 0.985 + 0.32; p.x += p.vx; p.y += p.vy; p.r += p.vr;
+        ctx.save(); ctx.globalAlpha = a; ctx.translate(p.x, p.y); ctx.rotate(p.r); ctx.fillStyle = p.c;
+        if (p.round) { ctx.beginPath(); ctx.arc(0, 0, p.h / 2, 0, Math.PI * 2); ctx.fill(); }
+        else { ctx.scale(1, Math.cos(el / 120 + p.r)); ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h); }
+        ctx.restore();
+      }
+      if (el < 2400) requestAnimationFrame(tick); else cv.remove();
+    };
+    requestAnimationFrame(tick);
+  };
+
+  /* ---------- count-up & flash ---------- */
+  SB.countUp = (el, to, opt = {}) => {
+    if (!el) return;
+    const fmt = opt.fmt || (v => Math.round(v)), dur = opt.dur ?? 700;
+    const from = opt.from ?? (parseFloat(el.dataset.v) || 0);
+    el.dataset.v = to;
+    if (el._cu) cancelAnimationFrame(el._cu);
+    if (RM() || from === to || !Number.isFinite(from) || !Number.isFinite(to)) { el.textContent = fmt(to); return; }
+    const t0 = performance.now();
+    const step = now => {
+      const k = Math.min(1, (now - t0) / dur), e = 1 - (1 - k) ** 3;
+      el.textContent = fmt(from + (to - from) * e);
+      el._cu = k < 1 ? requestAnimationFrame(step) : 0;
+    };
+    el._cu = requestAnimationFrame(step);
+  };
+  SB.flash = (el, dir) => {
+    if (!el || RM()) return;
+    el.classList.remove('flash-up', 'flash-down');
+    void el.offsetWidth;
+    el.classList.add(dir === 'down' ? 'flash-down' : 'flash-up');
+    clearTimeout(el._fl);
+    el._fl = setTimeout(() => el.classList.remove('flash-up', 'flash-down'), 950);
+  };
+
+  /* ---------- bet slip PNG ---------- */
+  const FF = '"Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+  const font = (w, s) => `${w} ${s}px ${FF}`;
+  const fmtN = n => Math.round(n).toLocaleString('en-US');
+  const wrap = (ctx, text, maxW, maxLines) => {
+    const words = String(text || '').replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
+    const lines = []; let cur = '';
+    for (let w of words) {
+      while (w && ctx.measureText(w).width > maxW) {
+        let i = w.length; while (i > 1 && ctx.measureText(w.slice(0, i)).width > maxW) i--;
+        if (cur) { lines.push(cur); cur = ''; }
+        lines.push(w.slice(0, i)); w = w.slice(i);
+      }
+      if (!w) continue;
+      const test = cur ? cur + ' ' + w : w;
+      if (ctx.measureText(test).width <= maxW) cur = test; else { if (cur) lines.push(cur); cur = w; }
+    }
+    if (cur) lines.push(cur);
+    if (maxLines && lines.length > maxLines) {
+      const keep = lines.slice(0, maxLines); let last = keep[maxLines - 1];
+      while (last && ctx.measureText(last + '…').width > maxW) last = last.slice(0, -1).trimEnd();
+      keep[maxLines - 1] = last + '…'; return keep;
+    }
+    return lines;
+  };
+  const fit = (ctx, text, maxW) => { let s = String(text || ''); if (ctx.measureText(s).width <= maxW) return s; while (s && ctx.measureText(s + '…').width > maxW) s = s.slice(0, -1); return s + '…'; };
+  const rr = (ctx, x, y, w, h, r) => { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); };
+  const chipW = (ctx, text) => { ctx.font = font(700, 24); return ctx.measureText(text).width + 36; };
+  const chip = (ctx, x, y, text, bg, fg) => {
+    const w = chipW(ctx, text); rr(ctx, x, y, w, 44, 22); ctx.fillStyle = bg; ctx.fill();
+    ctx.fillStyle = fg; ctx.textBaseline = 'middle'; ctx.textAlign = 'left'; ctx.fillText(text, x + 18, y + 23); return w;
+  };
+
+  SB.slip = async d => {
+    d = d || {};
+    try { await Promise.all(['800 84px', '700 30px', '600 30px', '500 30px'].map(f => document.fonts.load(`${f} "Plus Jakarta Sans"`))); } catch (e) { /* system font */ }
+    const W = 1080, cv = document.createElement('canvas'); cv.width = W; cv.height = 1350;
+    const ctx = cv.getContext('2d');
+    const G = '#08875a', GS = '#dcf5e8', R = '#d61f55', RS = '#fde2ea', INK = '#0d1512', MUT = '#5d6b66', LINE = '#cfd9d4';
+    const tx = 70, ty = 70, tw = 940, pad = 64, X0 = tx + pad, cw = tw - pad * 2;
+    const parties = (d.parties || []).slice(0, 2);
+    const yes = d.side !== 'NO', hasPrice = d.price != null && !!d.side;
+    const isYesLabel = s => !s || /^yes$/i.test(String(s));
+    const big = hasPrice ? (yes ? d.price : 100 - d.price) + '¢' : Math.round(d.odds ?? 0) + '%';
+    const bigLabel = (hasPrice ? (yes ? 'Yes' : 'No') : 'chance') + (isYesLabel(d.outcome) ? '' : ' · ' + d.outcome);
+    const bigCol = hasPrice ? (yes ? G : R) : G;
+    const rs = parties.filter(p => Number.isFinite(p.risk) && p.risk > 0);
+    const stake = rs.length ? rs.map(p => `${p.name || 'Someone'} risks ${fmtN(p.risk)}`).join(' · ') + ` · Winner takes ${fmtN(rs.reduce((a, p) => a + p.risk, 0))}` : '';
+
+    // layout pass: the slip grows taller so title, context and terms are never cut
+    const rowY = ty + 60, titleTop = rowY + 44 + 52;
+    const note = String(d.context || '').replace(/\s+/g, ' ').trim();
+    let s = 84, tl;
+    for (; s >= 56; s -= 4) { ctx.font = font(800, s); tl = wrap(ctx, d.title || 'Untitled market', cw); if (tl.length <= 4) break; }
+    if (s < 56) { s = 56; ctx.font = font(800, s); tl = wrap(ctx, d.title || 'Untitled market', cw, 5); }
+    ctx.font = font(500, 30); const cl = note ? wrap(ctx, note, cw - 48, 8) : [];
+    const ctxH = cl.length ? 92 + cl.length * 40 : 0;
+    const titleH = tl.length * s * 1.08, figTop = titleTop + titleH + ctxH + 36;
+    ctx.font = font(600, 30); const sl = stake ? wrap(ctx, stake, cw, 2) : [];
+    const end = figTop + 128 + sl.length * 42 + (d.iou ? 70 : 0) + (parties.length ? 24 + parties.length * 64 : 0);
+    const L = { s, tl, cl, figTop, sl, end };
+    const tearY = Math.max(ty + 700, end + 48), NR = 30, R0 = 36;
+    ctx.font = font(500, 30); const crit = wrap(ctx, d.criteria || 'Both players agree on the outcome.', cw, 10);
+    const footY = Math.max(ty + 1210 - 56, tearY + 124 + (crit.length - 1) * 42 + 96);
+    const th = footY + 56 - ty, H = th + 140;
+    cv.height = H;
+
+    // background
+    ctx.fillStyle = '#063b2a'; ctx.fillRect(0, 0, W, H);
+    ctx.save(); ctx.strokeStyle = 'rgba(255,255,255,0.045)'; ctx.lineWidth = 10;
+    for (let i = -H; i < W; i += 36) { ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i + H, H); ctx.stroke(); }
+    ctx.restore();
+    const ticket = () => {
+      const x = tx, y = ty, w = tw, h = th;
+      ctx.beginPath(); ctx.moveTo(x + R0, y); ctx.lineTo(x + w - R0, y); ctx.arcTo(x + w, y, x + w, y + R0, R0);
+      ctx.lineTo(x + w, tearY - NR); ctx.arc(x + w, tearY, NR, -Math.PI / 2, Math.PI / 2, true);
+      ctx.lineTo(x + w, y + h - R0); ctx.arcTo(x + w, y + h, x + w - R0, y + h, R0); ctx.lineTo(x + R0, y + h);
+      ctx.arcTo(x, y + h, x, y + h - R0, R0); ctx.lineTo(x, tearY + NR); ctx.arc(x, tearY, NR, Math.PI / 2, -Math.PI / 2, true);
+      ctx.lineTo(x, y + R0); ctx.arcTo(x, y, x + R0, y, R0); ctx.closePath();
+    };
+    ctx.save(); ctx.shadowColor = 'rgba(0,0,0,0.35)'; ctx.shadowBlur = 40; ctx.shadowOffsetY = 16; ticket(); ctx.fillStyle = '#fff'; ctx.fill(); ctx.restore();
+    ctx.save(); ticket(); ctx.clip(); ctx.fillStyle = G; ctx.fillRect(tx, ty, tw, 12); ctx.restore();
+
+    // header row
+    const mid = rowY + 22;
+    ctx.fillStyle = G; ctx.beginPath(); ctx.arc(X0 + 18, mid, 18, 0, Math.PI * 2); ctx.fill();
+    ctx.globalAlpha = 0.9; ctx.fillStyle = R; ctx.beginPath(); ctx.arc(X0 + 42, mid, 18, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1;
+    ctx.font = font(800, 34); ctx.fillStyle = G; ctx.textBaseline = 'middle'; ctx.textAlign = 'left'; ctx.fillText('Side Bets', X0 + 74, mid + 1);
+    const markW = 74 + ctx.measureText('Side Bets').width + 24;
+    let cx = X0 + cw;
+    if (d.status) { const t = fit(ctx, d.status, 360); const w = chipW(ctx, t); cx -= w; chip(ctx, cx, rowY, t, GS, G); cx -= 12; }
+    if (d.category) { const w = chipW(ctx, d.category); if (cx - w > X0 + markW) { cx -= w; chip(ctx, cx, rowY, d.category, '#eef2f0', INK); } }
+
+    // title
+    ctx.font = font(800, L.s); ctx.fillStyle = INK; ctx.textBaseline = 'alphabetic';
+    L.tl.forEach((ln, i) => ctx.fillText(ln, X0, titleTop + L.s * 0.9 + i * L.s * 1.08));
+    if (L.cl.length) {
+      const by = titleTop + L.tl.length * L.s * 1.08 + 20, bh = 72 + L.cl.length * 40;
+      rr(ctx, X0, by, cw, bh, 18); ctx.fillStyle = '#f1f6f3'; ctx.fill();
+      ctx.fillStyle = G; ctx.fillRect(X0, by + 18, 6, bh - 36);
+      ctx.font = font(700, 24); ctx.fillStyle = G; ctx.fillText('Context', X0 + 28, by + 42);
+      ctx.font = font(500, 30); ctx.fillStyle = '#26332e';
+      L.cl.forEach((ln, i) => ctx.fillText(ln, X0 + 28, by + 86 + i * 40));
+    }
+
+    // big figure
+    let y = L.figTop + 100;
+    ctx.font = font(800, 112); ctx.fillStyle = bigCol; ctx.fillText(big, X0, y);
+    const bw = ctx.measureText(big).width;
+    ctx.font = font(700, 40); const lbl = fit(ctx, bigLabel, cw - bw - 24); ctx.fillText(lbl, X0 + bw + 18, y);
+    const lw2 = ctx.measureText(lbl).width;
+    if (hasPrice && Number.isFinite(d.odds)) {
+      ctx.font = font(600, 28); const t = `Market at ${Math.round(d.odds)}%`;
+      if (X0 + bw + 18 + lw2 + 30 + ctx.measureText(t).width <= X0 + cw) { ctx.fillStyle = MUT; ctx.textAlign = 'right'; ctx.fillText(t, X0 + cw, y); ctx.textAlign = 'left'; }
+    }
+    y = L.figTop + 128;
+    ctx.font = font(600, 30); ctx.fillStyle = INK;
+    L.sl.forEach(ln => { y += 42; ctx.fillText(ln, X0, y - 10); });
+    if (d.iou) {
+      y += 14; rr(ctx, X0, y, cw, 56, 16); ctx.fillStyle = '#fff4d6'; ctx.fill();
+      ctx.font = font(700, 28); ctx.fillStyle = '#7a4b00'; ctx.textBaseline = 'middle';
+      ctx.fillText(fit(ctx, 'Loser buys: ' + d.iou, cw - 40), X0 + 20, y + 29); ctx.textBaseline = 'alphabetic'; y += 56;
+    }
+    if (parties.length) y += 24;
+    parties.forEach(p => {
+      const m = y + 32;
+      ctx.fillStyle = resolveColor(p.color || '#3d6bff'); ctx.beginPath(); ctx.arc(X0 + 14, m, 14, 0, Math.PI * 2); ctx.fill();
+      ctx.font = font(600, 28); const riskT = Number.isFinite(p.risk) && p.risk > 0 ? `risks ${fmtN(p.risk)}` : '';
+      const rw = riskT ? ctx.measureText(riskT).width : 0;
+      const sideT = p.side === 'YES' ? 'Yes' : p.side === 'NO' ? 'No' : '';
+      const sw = sideT ? chipW(ctx, sideT) + 16 : 0;
+      ctx.font = font(700, 34); ctx.fillStyle = INK; ctx.textBaseline = 'middle';
+      const nm = fit(ctx, p.name || 'Someone', cw - 44 - sw - rw - 24); ctx.fillText(nm, X0 + 44, m + 1);
+      const nw = ctx.measureText(nm).width;
+      if (sideT) chip(ctx, X0 + 44 + nw + 16, m - 22, sideT, p.side === 'YES' ? GS : RS, p.side === 'YES' ? G : R);
+      if (riskT) { ctx.font = font(600, 28); ctx.fillStyle = MUT; ctx.textAlign = 'right'; ctx.textBaseline = 'middle'; ctx.fillText(riskT, X0 + cw, m + 1); ctx.textAlign = 'left'; }
+      ctx.textBaseline = 'alphabetic'; y += 64;
+    });
+
+    // tear line
+    ctx.save(); ctx.setLineDash([14, 12]); ctx.strokeStyle = LINE; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(tx + NR + 16, tearY); ctx.lineTo(tx + tw - NR - 16, tearY); ctx.stroke(); ctx.restore();
+
+    // criteria + footer
+    ctx.font = font(700, 26); ctx.fillStyle = MUT; ctx.fillText('Resolves when', X0, tearY + 72);
+    ctx.font = font(500, 30); ctx.fillStyle = INK;
+    crit.forEach((ln, i) => ctx.fillText(ln, X0, tearY + 124 + i * 42));
+    ctx.strokeStyle = '#e6ece9'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(X0, footY - 52); ctx.lineTo(X0 + cw, footY - 52); ctx.stroke();
+    ctx.font = font(700, 30); ctx.fillStyle = INK; ctx.fillText(fit(ctx, d.settleBy ? `Settles by ${d.settleBy}` : 'No settle date', cw * 0.62), X0, footY);
+    if (d.stamp) { ctx.font = font(500, 26); ctx.fillStyle = MUT; ctx.textAlign = 'right'; ctx.fillText(fit(ctx, d.stamp, cw * 0.36), X0 + cw, footY); ctx.textAlign = 'left'; }
+    return new Promise((res, rej) => cv.toBlob(b => (b ? res(b) : rej(new Error('Could not render slip'))), 'image/png'));
+  };
+})();
