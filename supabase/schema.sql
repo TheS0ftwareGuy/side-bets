@@ -151,6 +151,17 @@ create or replace function public.markets_derive() returns trigger
 language plpgsql as $$
 begin
   new.scope := case when new.data ->> 'scope' = 'global' then 'global' else 'duel' end;
+  -- a private 1v1 goes global only when the other player accepts the request; a global market never goes private
+  if tg_op = 'UPDATE' and old.scope <> new.scope and current_user not in ('postgres', 'service_role', 'supabase_admin') then
+    if old.scope = 'global' then raise exception 'A global market can''t be made private.'; end if;
+    if coalesce(old.data -> 'pending' ->> 'kind', '') <> 'scope' or not exists (
+      select 1 from public.members m
+      where m.group_id = old.group_id and m.id = any(old.parties) and m.id <> (old.data -> 'pending' ->> 'by')
+        and ((m.user_id = auth.uid() and not m.gone) or m.test)
+    ) then
+      raise exception 'Both players have to agree before a 1v1 goes global.';
+    end if;
+  end if;
   new.parties := coalesce(array(
     select x from jsonb_array_elements_text(coalesce(new.data -> 'parties', '[]'::jsonb)) x where x is not null and x <> 'null'
   ), '{}');
