@@ -360,6 +360,9 @@ async function boot() {
   route = parseHash();
   if (route.v === 'join') { S.joinToken = route.token; history.replaceState(null, '', location.pathname + location.search + '#markets'); route = { v: 'markets' }; ls.set('join', S.joinToken); }
   else S.joinToken = ls.get('join', null);
+  // #signup is the shareable "make an account" link: it opens straight on the sign-up form
+  const wantSignup = location.hash === '#signup';
+  if (wantSignup) { history.replaceState(null, '', location.pathname + location.search + '#markets'); route = { v: 'markets' }; }
   if (!CONFIGURED) { showGate('in'); return; }
   supa.auth.onAuthStateChange((ev, session) => {
     setTimeout(() => {
@@ -376,7 +379,7 @@ async function boot() {
     if (err) toast(err.includes('expired') ? 'That link has expired. Ask for a new one.' : err);
   }
   if (session && wantReset) return showGate('reset');
-  if (!session) return showGate(S.joinToken ? 'join' : 'in');
+  if (!session) return showGate(S.joinToken ? 'join' : wantSignup ? 'up' : 'in');
   await enterApp(session);
 }
 async function enterApp(session) {
