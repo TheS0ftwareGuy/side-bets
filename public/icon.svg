@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40">
+        <defs>
+          <linearGradient id="lgA" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#19d38f"><animate attributeName="stop-color" values="#19d38f;#14b8c4;#3d6bff;#ff6fb1;#19d38f" dur="12s" repeatCount="indefinite"/></stop>
+            <stop offset="1" stop-color="#00875a"><animate attributeName="stop-color" values="#00875a;#1f5bd8;#7b3fd0;#00875a;#00875a" dur="12s" repeatCount="indefinite"/></stop>
+          </linearGradient>
+          <clipPath id="lgC"><rect width="40" height="40" rx="12"/></clipPath>
+        </defs>
+        <rect width="40" height="40" rx="12" fill="url(#lgA)"/>
+        <g clip-path="url(#lgC)">
+          <rect x="7" y="24" width="6" height="30" rx="2.5" fill="#fff" opacity=".22"><animate attributeName="y" values="24;18;27;21;24" dur="2.6s" repeatCount="indefinite"/></rect>
+          <rect x="17" y="19" width="6" height="30" rx="2.5" fill="#fff" opacity=".22"><animate attributeName="y" values="19;26;15;22;19" dur="3.1s" repeatCount="indefinite"/></rect>
+          <rect x="27" y="14" width="6" height="30" rx="2.5" fill="#fff" opacity=".22"><animate attributeName="y" values="14;20;11;17;14" dur="2.2s" repeatCount="indefinite"/></rect>
+          <path d="M5 28 L14 20 L22 24 L33 11" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><animate attributeName="d" dur="4s" repeatCount="indefinite" calcMode="spline" keySplines=".45 0 .2 1;.45 0 .2 1;.45 0 .2 1;.45 0 .2 1" values="M5 28 L14 20 L22 24 L33 11;M5 26 L14 23 L22 18 L33 13;M5 29 L14 18 L22 22 L33 8;M5 27 L14 21 L22 19 L33 12;M5 28 L14 20 L22 24 L33 11"/></path>
+          <circle cx="33" cy="11" r="3" fill="#ffd66b" opacity=".6"><animate attributeName="cy" dur="4s" repeatCount="indefinite" calcMode="spline" keySplines=".45 0 .2 1;.45 0 .2 1;.45 0 .2 1;.45 0 .2 1" values="11;13;8;12;11"/><animate attributeName="r" values="3;9;3" dur="1.6s" repeatCount="indefinite"/><animate attributeName="opacity" values=".7;0;.7" dur="1.6s" repeatCount="indefinite"/></circle>
+          <g><animateTransform attributeName="transform" type="translate" dur="4s" repeatCount="indefinite" calcMode="spline" keySplines=".45 0 .2 1;.45 0 .2 1;.45 0 .2 1;.45 0 .2 1" values="0 0;0 2;0 -3;0 1;0 0"/>
+            <circle cx="33" cy="11" r="4" fill="#ffd66b" stroke="#fff" stroke-width="1.4"/>
+          </g>
+        </g>
+      </svg>
