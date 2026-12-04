@@ -1,8 +1,19 @@
 // ---------- Update 2: Rocket League jackpots — rules, money, time words and actions ----------
 const RL = { BUY: 100, CLOSE: 5 * 60000, LEN: 60 * 60000, GRACE: 90 * 60000, NOREPORT: 25 * 3600000, DUSTY: 7 * DAY, COMEBACK: 14 * DAY, GRABS: 30 * DAY, RAFFLE: 60 * DAY, BADGE: 7 * DAY, TIMEOUT: 48 * 3600000, MOVE: 24 * 3600000 };
 const RL_MODES = { '2v2': { name: '2v2', size: 2 }, '3v3': { name: '3v3', size: 3 }, extra: { name: 'Extra Modes', size: 0 }, heat: { name: 'Soccar or Heatseeker', size: 0 } };
-// North America's daily tournaments. Psyonix publishes them in UTC; everyone sees them in their own time.
-const RL_SCHEDULE = [[20, 'extra'], [22, '2v2'], [0, '3v3'], [2, '2v2'], [3, 'heat'], [4, '3v3']];
+// North America's daily tournaments, pinned to Eastern time: they stay at these times all year, through
+// daylight saving (Epic's page lists them in UTC, which only matches in summer). 24 = midnight that night.
+// Everyone sees them converted to their own time zone.
+const RL_TZ = 'America/New_York';
+const RL_SCHEDULE = [[16, 'extra'], [18, '2v2'], [20, '3v3'], [22, '2v2'], [23, 'heat'], [24, '3v3']];
+const tzParts = (t, tz) => { const p = {}; for (const x of new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' }).formatToParts(new Date(t))) p[x.type] = +x.value; return p; };
+// the moment the wall clock in a time zone reads h:00 on a given date
+function zonedAt(y, mo, d, h, tz = RL_TZ) {
+  const want = Date.UTC(y, mo, d, h);
+  let t = want;
+  for (let i = 0; i < 3; i++) { const p = tzParts(t, tz); t += want - Date.UTC(p.year, p.month - 1, p.day, p.hour % 24, p.minute); }
+  return t;
+}
 const RL_ROUNDS = ['Out in round 1', 'Out in round 2', 'Out in the quarterfinals', 'Out in the semifinals', 'Lose the final', 'Win it all'];
 const RL_SHORT = ['Round 1', 'Round 2', 'Quarters', 'Semis', 'Final', 'Win it all'];
 // If you're right you get your own 100 back plus a share of the PRIZE: the jackpot plus the 100 from everyone
@@ -41,12 +52,12 @@ const rlKey = (mode, size, lineup) => mode + ':' + size + ':' + [...lineup].sort
 
 // tournaments on the schedule around now (closed ones included, so they can be shown greyed out)
 function rlUpcoming(mode, t0 = now(), hours = 40) {
-  const out = [], d0 = new Date(t0);
-  for (let k = -1; k <= 3; k++) {
-    const base = Date.UTC(d0.getUTCFullYear(), d0.getUTCMonth(), d0.getUTCDate() + k);
+  const out = [], p = tzParts(t0, RL_TZ);
+  for (let k = -1; k <= 2; k++) {
+    const day = new Date(Date.UTC(p.year, p.month - 1, p.day + k));
     for (const [h, md] of RL_SCHEDULE) {
       if (mode && md !== mode) continue;
-      const at = base + h * 3600000;
+      const at = zonedAt(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate(), h);
       if (at > t0 - 2 * 3600000 && at < t0 + hours * 3600000) out.push({ at, mode: md, closed: at - RL.CLOSE <= t0 });
     }
   }
