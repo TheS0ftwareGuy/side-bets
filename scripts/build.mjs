@@ -27,8 +27,8 @@ const cssName = `app-${short(css)}.css`;
 writeFileSync(join(out, 'assets', cssName), css);
 
 // app: the source files share one scope, in this order
-const order = ['visuals.js', 'config.js', 'core.js', 'cloud.js', 'views.js', 'guide.js', 'rl.js', 'rlui.js', 'gate.js', 'group.js'];
-const entry = "import { createClient } from '@supabase/supabase-js';\n" + order.map(f => `// ===== ${f} =====\n${src(f)}`).join('\n') + "\nif (/^(localhost|127\\.0\\.0\\.1)$/.test(location.hostname)) Object.assign(window, { S, act, supa, setAvatar, signOut, P, stats, schedule, bump, render, rlState, rlCheck, rlUpcoming, RL, whenWord, greeting, needs, memoReset: () => { memo = {}; } });\nboot();\n";
+const order = ['visuals.js', 'config.js', 'core.js', 'cloud.js', 'views.js', 'guide.js', 'rl.js', 'rlui.js', 'pool.js', 'gate.js', 'group.js'];
+const entry = "import { createClient } from '@supabase/supabase-js';\n" + order.map(f => `// ===== ${f} =====\n${src(f)}`).join('\n') + "\nif (/^(localhost|127\\.0\\.0\\.1)$/.test(location.hostname)) Object.assign(window, { S, act, supa, setAvatar, signOut, P, stats, schedule, bump, render, rlState, rlCheck, rlUpcoming, RL, whenWord, greeting, needs, pool, poolNet, mstatus: status, result, poolCap, playAs, memoReset: () => { memo = {}; } });\nboot();\n";
 const res = await build({
   stdin: { contents: entry, resolveDir: root, sourcefile: 'side-bets.js', loader: 'js' },
   bundle: true, format: 'iife', target: ['es2020', 'safari15'], minify: true, legalComments: 'none',
