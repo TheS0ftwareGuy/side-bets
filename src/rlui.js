@@ -406,7 +406,7 @@ function rlNews() {
     <div class="peek" hidden><div class="peek-ball" aria-hidden="true">⚽</div><b>Update 3 is warming up on the touchline: Champions League.</b><p>Group-stage picks, knockout chaos, and finally a way to prove you called that underdog run before anyone else. Our scouts report it's "looking sharp in training". Kick-off: soon™.</p></div>`;
   document.body.appendChild(n);
   requestAnimationFrame(() => n.classList.add('in'));
-  const close = () => { n.classList.remove('in'); n.classList.add('out'); setTimeout(() => n.remove(), 300); };
+  const close = () => { n.classList.remove('in'); n.classList.add('out'); setTimeout(() => { n.remove(); schedule(); }, 300); };
   n.addEventListener('click', e => {
     const b = e.target.closest('[data-n]'); if (!b) return;
     if (b.dataset.n === 'more') { close(); openRlGuide({}); }
@@ -422,5 +422,6 @@ function popups() {
   if (now() - popTry < 1500) return;
   popTry = now();
   if (!guideSeen()) setTimeout(() => { if (!document.querySelector('.scrim') && !guideSeen()) openGuide(0); }, 700);
-  else if (!prefSeen('news:u2')) setTimeout(() => { if (!document.querySelector('.scrim') && !prefSeen('news:u2')) rlNews(); }, 900);
+  else if (!prefSeen('news:u21')) setTimeout(() => { if (!document.querySelector('.scrim') && !document.querySelector('.news') && !prefSeen('news:u21')) poolNews(); }, 900);
+  else if (!prefSeen('news:u2')) setTimeout(() => { if (!document.querySelector('.scrim') && !document.querySelector('.news') && !prefSeen('news:u2')) rlNews(); }, 900);
 }

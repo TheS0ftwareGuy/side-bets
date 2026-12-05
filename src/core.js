@@ -43,8 +43,8 @@ function merge(a, b) {
 }
 
 // ---------- state ----------
-const S = { me: null, realMe: null, as: null, booting: true, loaded: false, live: false, ready: false, slow: false, readOnly: false, players: {}, markets: {}, trades: {}, comments: {}, ious: {}, seals: {}, reveals: {}, loans: {}, rl_cards: {}, rl_tourneys: {}, rl_picks: {}, rl_reports: {}, myFc: {} };
-const COLS = ['players', 'markets', 'trades', 'comments', 'ious', 'seals', 'reveals', 'loans', 'rl_cards', 'rl_tourneys', 'rl_picks', 'rl_reports'];
+const S = { me: null, realMe: null, as: null, booting: true, loaded: false, live: false, ready: false, slow: false, readOnly: false, players: {}, markets: {}, trades: {}, comments: {}, ious: {}, seals: {}, reveals: {}, loans: {}, rl_cards: {}, rl_tourneys: {}, rl_picks: {}, rl_reports: {}, stakes: {}, myFc: {} };
+const COLS = ['players', 'markets', 'trades', 'comments', 'ious', 'seals', 'reveals', 'loans', 'rl_cards', 'rl_tourneys', 'rl_picks', 'rl_reports', 'stakes'];
 // coin economy
 const WEEK = 7 * DAY, ALLOW = 100, LOAN = 500, LOAN_OWE = 550, BROKE = 50;
 const MON0 = Date.UTC(1970, 0, 5, 5); // a Monday, 05:00 UTC = midnight in Toronto (EST)
@@ -70,14 +70,89 @@ const commentIdx = () => memo.ci || (memo.ci = (() => { const o = {}; for (const
 const outs = m => m.type === 'multi' ? (m.outcomes || []) : [{ id: 'y', label: 'Yes' }];
 const ocolor = (m, oid) => m.type !== 'multi' ? 'var(--yes)' : OCOLORS[Math.max(0, outs(m).findIndex(o => o.id === oid)) % OCOLORS.length];
 const olabel = (m, oid) => m.type !== 'multi' ? 'Yes' : (outs(m).find(o => o.id === oid)?.label || '?');
-const curProbs = m => { const h = m.history || []; return h.length ? (h[h.length - 1].probs || {}) : (m.pending?.probs || {}); };
-const prevProbs = m => { const h = m.history || []; return h.length > 1 ? h[h.length - 2].probs : null; };
+const hist = m => isPool(m) ? pool(m).hist : (m.history || []);
+const curProbs = m => { const h = hist(m); return h.length ? (h[h.length - 1].probs || {}) : (m.pending?.probs || {}); };
+const prevProbs = m => { const h = hist(m); return h.length > 1 ? h[h.length - 2].probs : null; };
 // scope: 'duel' (1v1, only the two players see it) or 'global' (everyone sees it and anyone can bet)
 const isGlobal = m => m.scope === 'global';
+// ---------- Update 2.1: global bets are pools ----------
+// Everyone puts coins on a side. The money on each side is the odds. Winners get their coins back plus a share of
+// the losing side's coins, in proportion to what they put in. The first person after the creator has to take a
+// different side; after that anyone joins any side. Betting stops at the close time or at the first vote.
+const POOL_MIN = 10, POOL_CAP = 0.25, POOL_MAJ = 48 * 3600000, POOL_UPSET = 0.25;
+const isPool = m => !!(m && m.pool && m.scope === 'global');
+const stakeIdx = () => memo.sk || (memo.sk = (() => { const o = {}; for (const s of Object.values(S.stakes || {})) if (s && s.marketId && s.amount > 0) (o[s.marketId] = o[s.marketId] || []).push(s); return o; })());
+const sideKeys = m => m.type === 'multi' ? outs(m).map(o => o.id) : ['y', 'n'];
+const sideLabel = (m, s) => m.type === 'multi' ? olabel(m, s) : s === 'y' ? 'Yes' : 'No';
+const sideColor = (m, s) => m.type === 'multi' ? ocolor(m, s) : s === 'y' ? 'var(--yes)' : 'var(--no)';
+function pool(m) {
+  memo.pl = memo.pl || {};
+  if (memo.pl[m.id]) return memo.pl[m.id];
+  const first = r => (r.log && r.log[0] && r.log[0].at) || r.at || 0;
+  const rows = (stakeIdx()[m.id] || []).slice().sort((a, b) => first(a) - first(b));
+  const by = {}, sides = {}; let total = 0;
+  for (const r of rows) { by[r.member] = r; sides[r.side] = (sides[r.side] || 0) + r.amount; total += r.amount; }
+  const cr = by[m.createdBy], cside = cr ? cr.side : null;
+  const ch = cside ? rows.find(r => r.side !== cside) : null;
+  const feed = [];
+  for (const r of rows) (r.log && r.log.length ? r.log : [{ a: r.amount, at: first(r), note: r.note }]).forEach((x, i) => feed.push({ u: r.member, side: r.side, a: x.a, at: x.at || 0, note: x.note || '', first: i === 0, seed: !!r.seed && i === 0 }));
+  feed.sort((a, b) => a.at - b.at);
+  // the odds over time, one point per join (shown once there's money on two sides)
+  const acc = {}, hist = []; let tot = 0;
+  for (const f of feed) {
+    acc[f.side] = (acc[f.side] || 0) + f.a; tot += f.a;
+    const probs = {}; for (const k of sideKeys(m)) probs[k] = tot ? (acc[k] || 0) / tot * 100 : 0;
+    if (m.type !== 'multi') delete probs.n;
+    hist.push({ t: f.at, probs, kind: 'join', by: f.u });
+  }
+  const votes = Object.values(m.votes || {}).filter(v => v && v.res).map(v => v.at || 0);
+  const closeAt = Math.min(m.closeAt || settleT(m), votes.length ? Math.min(...votes) : Infinity);
+  const liveIdx = Math.max(0, feed.findIndex(f => f.side !== cside));
+  return (memo.pl[m.id] = { rows, by, sides, total, cside, challenger: ch ? ch.member : null, live: !!ch, feed, hist, closeAt, liveIdx });
+}
+const mPnl = (m, u) => isPool(m) ? ((poolNet(m) || { net: {} }).net[u] || 0) : tradesOf(m.id).reduce((a, t) => a + pnl(t, u), 0);
+const poolShare = (m, s) => { const p = pool(m); return p.total ? (p.sides[s] || 0) / p.total : 0; };
+// nobody bet against the creator before betting closed: it's off and the coins go back
+const poolDead = m => !!m.declined || (!pool(m).live && now() >= pool(m).closeAt);
+const bettingOpen = m => isPool(m) && !m.declined && now() < pool(m).closeAt;
+// the result once 48 hours have passed since the first vote: a majority of everyone in the bet decides
+function poolMajority(m) {
+  const ps = parties(m), v = m.votes || {};
+  const ts = ps.map(p => v[p] && v[p].res ? v[p].at || 0 : null).filter(x => x != null);
+  if (!ts.length || now() < Math.min(...ts) + POOL_MAJ) return null;
+  const c = {}; for (const p of ps) { const r = v[p] && v[p].res; if (r) c[r] = (c[r] || 0) + 1; }
+  const best = Object.entries(c).sort((a, b) => b[1] - a[1])[0];
+  return best && best[1] > ps.length / 2 ? best[0] : null;
+}
+// what each person gains or loses once it's settled (void, or nobody on the winning side, refunds everyone)
+function poolNet(m) {
+  memo.pn = memo.pn || {};
+  if (memo.pn[m.id]) return memo.pn[m.id];
+  const r = result(m), p = pool(m), net = {};
+  if (!r) return (memo.pn[m.id] = null);
+  const W = p.sides[r] || 0, L = p.total - W;
+  if (r === 'void' || !W) { for (const x of p.rows) net[x.member] = 0; return (memo.pn[m.id] = { net, r, refund: true, W, L, share: p.total ? W / p.total : 0 }); }
+  let paid = 0, top = null;
+  for (const x of p.rows) {
+    if (x.side === r) { const g = Math.floor(x.amount / W * L); net[x.member] = g; paid += g; if (!top || x.amount > top.amount) top = x; }
+    else net[x.member] = -x.amount;
+  }
+  if (top) net[top.member] += L - paid; // rounding leftovers go to the biggest winner
+  return (memo.pn[m.id] = { net, r, refund: false, W, L, share: W / p.total, upset: W / p.total < POOL_UPSET });
+}
+// what you'd win right now if your side won, after adding `add` coins to `side`
+function poolPreview(m, side, add, u = S.me) {
+  const p = pool(m), mine = p.by[u], amt = (mine ? mine.amount : 0) + add;
+  const W = (p.sides[side] || 0) + add, L = p.total + add - W;
+  return W ? Math.floor(amt / W * L) : 0;
+}
+// the whale cap: at most a quarter of your coins on any one pool
+const poolCap = (m, u = S.me) => { const s = stats(u), mine = (pool(m).by[u] || {}).amount || 0; return Math.max(0, Math.min(Math.floor(s.bal * POOL_CAP) - mine, s.avail)); };
 // parties = the people who call the outcome. 1v1: the two players. Everyone-markets: the creator, whoever accepted the terms, and anyone holding a bet.
 function parties(m) {
   memo.pt = memo.pt || {};
   if (memo.pt[m.id]) return memo.pt[m.id];
+  if (isPool(m)) return (memo.pt[m.id] = pool(m).rows.map(r => r.member));
   const s = new Set((m.parties || []).filter(Boolean));
   if (isGlobal(m)) for (const t of tradeIdx()[m.id] || []) if (t.status === 'matched') { if (t.yes) s.add(t.yes); if (t.no) s.add(t.no); }
   return (memo.pt[m.id] = [...s]);
@@ -107,6 +182,15 @@ const resLabel = (m, r) => r === 'void' ? 'Void' : r === 'n' ? 'No' : r === 'y' 
 const ST_LABEL = { proposed: 'Proposed', open: 'Open', due: 'Ready to settle', resolving: 'Settling', disputed: 'Disputed', settled: 'Settled', declined: 'Declined' };
 function status(m) {
   if (m.declined) return 'declined';
+  if (isPool(m)) {
+    if (!pool(m).live) return now() >= pool(m).closeAt ? 'declined' : 'proposed';
+    const ps = parties(m), v = m.votes || {}, vs = ps.map(p => v[p] && v[p].res).filter(Boolean);
+    if (vs.length === ps.length && vs.every(x => x === vs[0])) return 'settled';
+    if (vs.length && poolMajority(m)) return 'settled';
+    if (vs.length === ps.length) return 'disputed';
+    if (vs.length) return 'resolving';
+    return Date.now() > settleT(m) ? 'due' : 'open';
+  }
   if (!m.accepted) return 'proposed';
   const ps = parties(m), v = m.votes || {};
   const vs = ps.map(p => v[p] && v[p].res).filter(Boolean);
@@ -115,15 +199,24 @@ function status(m) {
   if (Date.now() > settleT(m)) return 'due';
   return 'open';
 }
-const result = m => status(m) === 'settled' ? m.votes[parties(m)[0]].res : null;
-const settledAt = m => Math.max(0, ...parties(m).map(p => (m.votes && m.votes[p] && m.votes[p].at) || 0));
-const tradable = m => status(m) === 'open' && inMarket(m) && !S.readOnly && (isGlobal(m) ? Object.keys(S.players).length >= 2 : (m.parties || []).filter(Boolean).length === 2);
+const result = m => {
+  if (status(m) !== 'settled') return null;
+  if (isPool(m)) { const ps = parties(m), v = m.votes || {}, vs = ps.map(p => v[p] && v[p].res); return vs.every(x => x && x === vs[0]) ? vs[0] : poolMajority(m); }
+  return m.votes[parties(m)[0]].res;
+};
+const settledAt = m => {
+  const ts = parties(m).map(p => (m.votes && m.votes[p] && m.votes[p].res && m.votes[p].at) || 0);
+  if (isPool(m) && ts.filter(Boolean).length < ts.length) return Math.min(...ts.filter(Boolean)) + POOL_MAJ;
+  return Math.max(0, ...ts);
+};
+const tradable = m => !isPool(m) && status(m) === 'open' && inMarket(m) && !S.readOnly && (isGlobal(m) ? Object.keys(S.players).length >= 2 : (m.parties || []).filter(Boolean).length === 2);
 
 const tradesOf = mid => { memo.to = memo.to || {}; return memo.to[mid] || (memo.to[mid] = (tradeIdx()[mid] || []).slice().sort((a, b) => (b.matchedAt || b.at) - (a.matchedAt || a.at))); };
 const risk = (t, u) => u === t.yes ? t.price * (t.qty || 0) : u === t.no ? (100 - t.price) * (t.qty || 0) : 0;
 const impl = (t, u) => u === t.yes ? t.price : 100 - t.price;
 function tradeWinner(t) {
-  const m = S.markets[t.marketId]; const r = m && result(m);
+  const m = S.markets[t.marketId]; if (isPool(m)) return null;
+  const r = m && result(m);
   if (!r || t.status !== 'matched') return null;
   if (r === 'void') return 'void';
   return r === t.oid ? t.yes : t.no;
@@ -138,7 +231,7 @@ function pnl(t, u) {
 function stats(u) {
   memo.st = memo.st || {};
   if (memo.st[u]) return memo.st[u];
-  const ts = Object.values(S.trades).filter(t => t && t.status === 'matched' && (t.yes === u || t.no === u));
+  const ts = Object.values(S.trades).filter(t => t && t.status === 'matched' && (t.yes === u || t.no === u) && !isPool(S.markets[t.marketId]));
   let realized = 0, inPlay = 0, w = 0, l = 0, v = 0, open = 0; const seq = [];
   for (const t of ts) {
     const win = tradeWinner(t);
@@ -147,6 +240,20 @@ function stats(u) {
     const p = pnl(t, u); realized += p;
     seq.push({ at: settledAt(S.markets[t.marketId]), won: win === u, p, t });
     if (win === u) w++; else l++;
+  }
+  // pools: coins held while betting and settling, then the result
+  const pools = [];
+  for (const m of mlist()) {
+    if (!isPool(m) || poolDead(m)) continue;
+    const mine = pool(m).by[u]; if (!mine) continue;
+    pools.push({ m, stake: mine });
+    const pn = poolNet(m);
+    if (!pn) { inPlay += mine.amount; open++; continue; }
+    if (pn.refund) { v++; continue; }
+    const p = pn.net[u] || 0, won = mine.side === pn.r;
+    realized += p;
+    seq.push({ at: settledAt(m), won, p, t: { marketId: m.id, yes: u, no: null, price: Math.round(poolShare(m, mine.side) * 100), qty: 0, pool: true } });
+    if (won) w++; else l++;
   }
   seq.sort((a, b) => a.at - b.at);
   // wallet: allowance, forecast bounties, bet results, bailouts and repayments, in time order
@@ -171,7 +278,7 @@ function stats(u) {
     if ((e.kind === 'bet' || e.kind === 'rl') && e.d > 0 && debt > 0) { const r = Math.min(debt, Math.ceil(e.d / 2)); debt -= r; repaid += r; events.push({ t: e.t + 1, d: -r, kind: 'repay', m: e.m }); }
   }
   const bal = START + allowance + bounty + realized + rl + loaned - repaid;
-  return (memo.st[u] = { u, realized, rl, inPlay, w, l, v, open, bal, avail: bal - inPlay, allowance, bounty, loaned, repaid, debt, events, joined, seq, ts });
+  return (memo.st[u] = { u, realized, rl, inPlay, w, l, v, open, bal, avail: bal - inPlay, allowance, bounty, loaned, repaid, debt, events, joined, seq, ts, pools });
 }
 function bounties(u) {
   const out = [];
@@ -197,8 +304,8 @@ function needFunds(amt) {
 }
 // matched trades between two people, indexed once per render
 const pairTrades = (a, b) => {
-  memo.pt = memo.pt || (() => { const o = {}; for (const t of Object.values(S.trades)) { if (!t || t.status !== 'matched' || !t.yes || !t.no) continue; const k = t.yes < t.no ? t.yes + '|' + t.no : t.no + '|' + t.yes; (o[k] = o[k] || []).push(t); } return o; })();
-  return memo.pt[a < b ? a + '|' + b : b + '|' + a] || [];
+  memo.pr = memo.pr || (() => { const o = {}; for (const t of Object.values(S.trades)) { if (!t || t.status !== 'matched' || !t.yes || !t.no || isPool(S.markets[t.marketId])) continue; const k = t.yes < t.no ? t.yes + '|' + t.no : t.no + '|' + t.yes; (o[k] = o[k] || []).push(t); } return o; })();
+  return memo.pr[a < b ? a + '|' + b : b + '|' + a] || [];
 };
 function h2h(a, b) {
   let aw = 0, bw = 0, open = 0, settled = 0;
@@ -243,12 +350,13 @@ function isOracle(u) {
   return Object.keys(S.players).every(o => o === u || (fcStats(o).avg ?? -1) <= mine.avg);
 }
 const ACH = [
-  ['shook', 'Shook on it', 'Get your first bet matched', s => s.ts.length >= 1],
+  ['shook', 'Shook on it', 'Get your first bet matched', s => s.ts.length >= 1 || s.pools.some(x => pool(x.m).live)],
   ['first', 'First blood', 'Win your first bet', s => s.w >= 1],
   ['heater', 'Heater', 'Win 3 bets in a row', s => streak(s.seq) >= 3],
   ['called', 'Called it', 'Win a bet you took at 15% or less', s => s.seq.some(x => x.won && impl(x.t, s.u) <= 15)],
   ['dog', 'Underdog', 'Win a bet you took at 30% or less', s => s.seq.some(x => x.won && impl(x.t, s.u) <= 30)],
-  ['whale', 'High roller', 'Risk 500+ coins on one bet', s => s.ts.some(t => risk(t, s.u) >= 500)],
+  ['whale', 'High roller', 'Risk 500+ coins on one bet', s => s.ts.some(t => risk(t, s.u) >= 500) || s.pools.some(x => x.stake.amount >= 500)],
+  ['wolf', 'Against the crowd', 'Win a global bet when your side had under 25% of the money', s => s.seq.some(x => x.won && x.t.pool && x.t.price < 25)],
   ['degen', 'Degenerate', 'Have 5 bets open at once', s => s.open >= 5],
   ['maker', 'Market maker', 'Propose 5 markets', s => mlist().filter(m => m.createdBy === s.u).length >= 5],
   ['haggler', 'Haggler', 'Counter an offer that then got done', s => s.ts.some(t => (t.log || []).slice(1).some(x => x.by === s.u))],
@@ -270,6 +378,7 @@ function needs() {
       const openSlot = m.pending.kind === 'create' && !(m.parties || [])[1] && m.createdBy !== me;
       if (inMarket(m) || openSlot) out.push({ k: 'pend', m, at: m.pending.at });
     }
+    if (isPool(m) && st === 'proposed' && m.createdBy !== me && bettingOpen(m) && now() - (m.createdAt || 0) < 3 * DAY) out.push({ k: 'poolnew', m, at: m.createdAt || 0 });
     if (isParty(m) && ((['due', 'resolving'].includes(st) && !(m.votes && m.votes[me] && m.votes[me].res)) || st === 'disputed')) out.push({ k: 'settle', m, st, at: settleT(m) });
   }
   for (const t of Object.values(S.trades)) {
@@ -283,6 +392,15 @@ function needs() {
 const needsIds = () => new Set(needs().map(n => n.m && n.m.id).filter(Boolean));
 
 // a live, private 1v1 between two players, nobody has voted on the result yet, and nothing else is waiting
+// a 1v1 becomes a pool when it goes global: only Yes/No, each player on one side, no real-life stakes riding on it
+function goGlobalBlock(m) {
+  if (m.type === 'multi') return 'Only Yes/No 1v1s can go global.';
+  const sides = {}, ts = (tradeIdx()[m.id] || []).filter(t => t.status === 'matched');
+  for (const t of ts) { (sides[t.yes] = sides[t.yes] || new Set()).add('y'); (sides[t.no] = sides[t.no] || new Set()).add('n'); }
+  if (Object.values(sides).some(s => s.size > 1)) return 'You each need to be on one side to go global.';
+  if (ts.some(t => t.iou)) return "Bets with a real-life stake can't go global.";
+  return '';
+}
 const canGoGlobal = m => !!m && !isGlobal(m) && m.accepted && !m.declined && !m.pending && (m.parties || []).filter(Boolean).length === 2
   && isParty(m) && ['open', 'due'].includes(status(m)) && !Object.values(m.votes || {}).some(v => v && v.res);
 
@@ -303,6 +421,35 @@ const act = {
     });
     return id;
   },
+  // Update 2.1: post a global bet as a pool, with your own coins on a side
+  async createPool(d) {
+    if (d.amount < POOL_MIN) { toast(`The minimum is ${POOL_MIN} coins.`); throw { code: 'min' }; }
+    needFunds(d.amount);
+    const id = newId(), t = now();
+    await write('markets', id, 'set', {
+      id, title: d.title, desc: d.desc || '', cat: d.cat, type: d.type, outcomes: d.outcomes, criteria: d.criteria, ...d.settle,
+      scope: 'global', pool: true, closeAt: Math.round(d.closeAt), createdBy: S.me, createdAt: t, parties: [S.me, null], accepted: false, declined: false, pending: null, history: [], votes: {}
+    });
+    await write('stakes', id + '--' + S.me, 'set', { marketId: id, member: S.me, side: d.side, amount: d.amount, note: d.note || '', at: t, log: [{ a: d.amount, at: t, note: d.note || '' }] });
+    return id;
+  },
+  async stake(m, side, add, note) {
+    const p = pool(m), mine = p.by[S.me];
+    if (!bettingOpen(m)) { toast('Betting on this one is closed.'); throw { code: 'closed' }; }
+    if (mine && mine.side !== side) { toast("You're already on " + sideLabel(m, mine.side) + ". You can't switch sides."); throw { code: 'side' }; }
+    if (!mine && S.me !== m.createdBy && !p.live && side === p.cside) { toast('The first person to join has to take a different side.'); throw { code: 'first' }; }
+    if (!(add >= POOL_MIN)) { toast(`Put in at least ${POOL_MIN} coins.`); throw { code: 'min' }; }
+    if (add > poolCap(m)) { toast(`That's over your limit for this bet (${fmtC(Math.max(0, poolCap(m)))} more). No one can put more than a quarter of their coins on one bet.`); throw { code: 'cap' }; }
+    needFunds(add);
+    const t = now(), amount = (mine ? mine.amount : 0) + add;
+    await write('stakes', m.id + '--' + S.me, 'set', { marketId: m.id, member: S.me, side, amount, note: (note || '').slice(0, 80), at: t, log: [...((mine && mine.log) || []), { a: add, at: t, note: (note || '').slice(0, 80) }] });
+    SB.confetti && SB.confetti({ colors: [pcolor(S.me), '#ffc43d'] });
+  },
+  async poolCancel(m) {
+    if (m.createdBy !== S.me || pool(m).live) return toast('Only the person who posted it can call it off, before anyone takes the other side.');
+    await write('markets', m.id, 'update', { declined: true, declinedBy: S.me });
+    toast('Called off. Your coins are back.');
+  },
   async acceptPending(m) {
     const p = m.pending, t = now();
     if (p.kind === 'create') {
@@ -310,7 +457,9 @@ const act = {
       await write('markets', m.id, 'update', { accepted: true, parties: [m.createdBy, other], pending: null, criteria: p.criteria || m.criteria, ...settleOf(p.settleBy ? p : m), history: [...(m.history || []), { t, probs: p.probs, by: p.by, ok: S.me, kind: 'open', note: 'Terms agreed' }] });
       toast('Shook on it. Market is live.'); SB.confetti && SB.confetti();
     } else if (p.kind === 'scope') {
-      await write('markets', m.id, 'update', { scope: 'global', pending: null, scopes: [...(m.scopes || []), { from: 'duel', to: 'global', by: p.by, ok: S.me, at: t }].slice(-5) });
+      // it becomes a pool: both players' bets turn into their stakes (the database does this), then anyone can join
+      await write('markets', m.id, 'update', { scope: 'global', pool: true, poolFrom: 'duel', closeAt: Math.round(Math.max(settleT(m), t + 3600000)), pending: null, scopes: [...(m.scopes || []), { from: 'duel', to: 'global', by: p.by, ok: S.me, at: t }].slice(-5) });
+      if (!S.live) poolSeedLocal(m.id);
     } else if (p.kind === 'date') {
       await write('markets', m.id, 'update', { ...settleOf(p), pending: null, dates: [...(m.dates || []), { from: settleStr(m), to: settleStr(p), by: p.by, ok: S.me, at: t }].slice(-10) });
       toast('Settle date moved to ' + settleStr(p) + '.');
@@ -339,6 +488,7 @@ const act = {
   // a private 1v1 can go public to the whole group, but only if both players agree
   async proposeGlobal(m, note) {
     if (!canGoGlobal(m)) return toast("This bet can't go global right now.");
+    const why = goGlobalBlock(m); if (why) return toast(why);
     await write('markets', m.id, 'update', { pending: { kind: 'scope', to: 'global', by: S.me, at: now(), probs: null, criteria: null, settleBy: null, note: note || '' } });
     toast('Sent to ' + oppName(m) + '. It goes global once they agree.');
   },
@@ -425,4 +575,17 @@ function autoReveal() {
     revealed.add(mid);
     act.reveal(mid, fc).catch(() => revealed.delete(mid));
   }
+}
+
+// demo mode: what the database does when a 1v1 becomes a pool
+function poolSeedLocal(mid) {
+  const sums = {};
+  for (const t of tradeIdx()[mid] || []) {
+    if (t.status === 'offered') S.trades[t.id] = { ...t, status: 'cancelled' };
+    if (t.status !== 'matched') continue;
+    if (t.yes) { const k = t.yes + '|y'; sums[k] = (sums[k] || 0) + t.price * t.qty; }
+    if (t.no) { const k = t.no + '|n'; sums[k] = (sums[k] || 0) + (100 - t.price) * t.qty; }
+  }
+  for (const [k, a] of Object.entries(sums)) { const [u, side] = k.split('|'); const id = mid + '--' + u; if (!S.stakes[id] && a > 0) S.stakes[id] = { id, marketId: mid, member: u, side, amount: a, seed: true, note: '', at: now(), log: [{ a, at: now(), note: '' }] }; }
+  bump('stakes'); bump('trades'); schedule();
 }

@@ -1,5 +1,5 @@
 // ---------- website backend: Supabase auth, data, realtime, photos ----------
-const DOCS = ['markets', 'trades', 'comments', 'ious', 'seals', 'reveals', 'loans', 'rl_cards', 'rl_tourneys', 'rl_picks', 'rl_reports'];
+const DOCS = ['markets', 'trades', 'comments', 'ious', 'seals', 'reveals', 'loans', 'rl_cards', 'rl_tourneys', 'rl_picks', 'rl_reports', 'stakes'];
 const SITE = location.origin + location.pathname;
 const CONFIGURED = /^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(SUPA_URL) && SUPA_KEY.length > 20;
 const AV_PREFIX = CONFIGURED ? SUPA_URL + '/storage/v1/object/public/avatars/' : '\u0000';

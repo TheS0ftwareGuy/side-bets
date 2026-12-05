@@ -26,7 +26,7 @@ const GUIDE = [
   {
     id: 'start', title: 'Every bet is a question',
     vis: () => `<div class="gm"><div class="gmh">${catChip('Sports')}<span class="scope d">1v1</span></div><b>Will the Leafs make the second round?</b><div class="gmo"><span class="num">35%</span><small>chance</small></div><div class="gmf"><span>Settles Jun 30, 2027</span><span>Resolves when: the NHL bracket shows it</span></div></div>`,
-    body: () => `<p>Someone asks a yes-or-no question (or one with a few options), sets the <b>opening odds</b>, a <b>settle date</b>, and writes down <b>exactly how it gets decided</b>.</p><p>Nothing is live until the other side accepts those terms. They can also counter with different odds or a different date.</p>`
+    body: () => `<p>Someone asks a yes-or-no question (or one with a few options), sets the <b>opening odds</b>, a <b>settle date</b>, and writes down <b>exactly how it gets decided</b>.</p><p>Nothing is live until the other side accepts those terms. They can also counter with different odds or a different date.</p><p class="gex">Everyone bets skip the opening odds: they're pools, and the money sets the odds. More on that in a moment.</p>`
   },
   {
     id: 'price', title: 'The price is the chance',
@@ -46,13 +46,20 @@ const GUIDE = [
   },
   {
     id: 'kinds', title: '1v1 or Everyone',
-    vis: () => `<div class="gtwo"><div class="gk d"><span class="scope d">1v1</span><div class="gfaces">${gAv('You', GC.you)}<i>vs</i>${gAv('Jordan', GC.jo)}</div><ul><li>Just you and one friend</li><li>Nobody else sees it, its bets or its chat</li><li>Changing the odds or date needs both of you</li></ul></div><div class="gk g"><span class="scope g">Everyone</span><div class="gfaces">${gAv('You', GC.you)}${gAv('Ava', GC.ava)}${gAv('Ben', GC.ben)}${gAv('Cal', GC.cal)}</div><ul><li>The whole group sees it</li><li>Anyone can bet, against anyone</li><li>Every bet is still between two people</li></ul></div></div>`,
-    body: () => `<p>You pick which kind when you make a market. A 1v1 can also <b>go global</b> later, but only if both of you agree, and it can't go back.</p>`
+    vis: () => `<div class="gtwo"><div class="gk d"><span class="scope d">1v1</span><div class="gfaces">${gAv('You', GC.you)}<i>vs</i>${gAv('Jordan', GC.jo)}</div><ul><li>Just you and one friend</li><li>Nobody else sees it, its bets or its chat</li><li>Changing the odds or date needs both of you</li></ul></div><div class="gk g"><span class="scope g">Everyone</span><div class="gfaces">${gAv('You', GC.you)}${gAv('Ava', GC.ava)}${gAv('Ben', GC.ben)}${gAv('Cal', GC.cal)}</div><ul><li>The whole group sees it</li><li>Everyone's coins go in one pot</li><li>The money on each side sets the odds</li></ul></div></div>`,
+    body: () => `<p>You pick which kind when you make a market. A 1v1 can also <b>go global</b> later if both of you agree: it turns into a pool everyone can join, and it can't go back.</p>`
   },
   {
-    id: 'global', title: 'How Everyone bets work',
-    vis: () => `<div class="gglob"><div class="gq"><span class="scope g">Everyone</span><b>Will it snow 30 cm in one storm?</b><span class="num gq-p">58%</span></div><div class="gpairs"><div>${gAv('Ava', GC.ava, 'sm')}<span><b class="side-y">Yes</b> 60¢</span><i>vs</i>${gAv('Ben', GC.ben, 'sm')}<span><b class="side-n">No</b></span></div><div>${gAv('Cal', GC.cal, 'sm')}<span><b class="side-y">Yes</b> 55¢</span><i>vs</i>${gAv('You', GC.you, 'sm')}<span><b class="side-n">No</b></span></div><div class="open">${gAv('You', GC.you, 'sm')}<span><b class="side-y">Yes</b> 58¢</span><i>→</i><span class="any">Anyone</span><span class="tag">open offer</span></div></div></div>`,
-    body: () => `<ol class="gsteps"><li><b>One person makes it live.</b> Anyone can accept the opening odds and date. The first to do it makes the market live for everyone.</li><li><b>Bets happen in pairs.</b> Each bet has one person on Yes and one on No, at a price the two of them agree. Send an offer to someone, or post an <b>open offer</b> that the first taker gets.</li><li><b>Lots of pairs, one question.</b> Different people can bet at different prices. The odds shown are the price of the <b>latest bet</b>.</li><li><b>You only win or lose on your own bets.</b> Watching costs nothing.</li><li><b>Settling:</b> the creator, whoever accepted the terms, and everyone holding a bet vote on the result. It settles when they all agree.</li></ol><p class="gex">In the picture: Ava and Ben have one bet, you and Cal have another. If it snows, Ava wins from Ben and Cal wins from you. Ben's bet never touches yours, and your open offer sits there until someone takes it.</p>`
+    id: 'global', title: 'Everyone bets are pools',
+    vis: () => `<div class="gpoolv"><div class="gq"><span class="scope g">Everyone</span><b>Will it snow 30 cm in one storm?</b></div>
+      <div class="pbar md"><div class="pb-track"><i class="pb-seg" style="--c:var(--yes);width:62%"><span class="pb-in"><b>Yes</b><span class="num">62%</span></span></i><i class="pb-seg" style="--c:var(--no);width:38%"><span class="pb-in"><b>No</b><span class="num">38%</span></span></i></div></div>
+      <div class="gpl"><div><span class="side-y num">Yes · 620</span><span class="gfc">${gAv('Ava', GC.ava, 'sm')}${gAv('Cal', GC.cal, 'sm')}${gAv('You', GC.you, 'sm')}</span><small>pays 1.61×</small></div><div><span class="side-n num">No · 380</span><span class="gfc">${gAv('Ben', GC.ben, 'sm')}${gAv('Jordan', GC.jo, 'sm')}</span><small>pays 2.63×</small></div></div>
+      <div class="gjoin">${gAv('Ben', GC.ben, 'sm')}<span><b>Ben</b> joined <b class="side-n">No</b> <span class="num">+200</span> · “Not a chance”</span></div></div>`,
+    body: () => `<ol class="gsteps"><li><b>Put coins where your mouth is.</b> Whoever posts it puts coins on a side: Yes, No, or one of the options.</li><li><b>The first person in bets against them.</b> They have to pick a different side. That makes it live.</li><li><b>Then anyone piles on.</b> Join either side from 10 coins. The odds are just how the money is split, so every coin moves them.</li><li><b>Winners split the losers' coins.</b> You get yours back plus a share of the losing side, sized by how much you put in.</li><li><b>Settling:</b> betting closes at the close time or the first call on the result. Everyone in calls it. All the same and it settles. If not, 48 hours after the first call the majority decides.</li></ol><p class="gex">In the picture: if it snows, Ava put 200 of the 620 on Yes, so she gets her 200 back plus 200 ÷ 620 of the 380 on No: <b>122 more</b>.</p><p class="gex">No switching sides, no taking coins out, and nobody puts more than a quarter of their coins on one bet. Win when your side had under 25% of the money and you get the 🐺 <b>Against the crowd</b> trophy.</p>`,
+    mount: el => {
+      const segs = $$('.gpoolv .pb-seg', el), steps = [[62, 38], [55, 45], [70, 30], [62, 38]]; let i = 0;
+      const t = setInterval(() => { if (!el.isConnected || !segs[0].isConnected) return clearInterval(t); i = (i + 1) % steps.length; segs.forEach((s, j) => { s.style.width = steps[i][j] + '%'; s.querySelector('.num').textContent = steps[i][j] + '%'; }); }, 1800);
+    }
   },
   {
     id: 'settle', title: 'Settling up',
@@ -62,7 +69,7 @@ const GUIDE = [
   {
     id: 'coins', title: 'Coins and extras',
     vis: () => `<div class="gtiles"><div><b class="num">${fmtC(START)}</b><small>coins to start</small></div><div><b class="num">+${ALLOW}</b><small>every Monday</small></div><div><b>Bounties</b><small>seal a forecast early, earn coins if you're sharp</small></div><div><b>Bailout</b><small>under ${BROKE} free? borrow ${LOAN}, repay ${LOAN_OWE} from half of each win</small></div></div>`,
-    body: () => `<p>Coins are <b>pretend</b>: they can't be bought or cashed out. Your <b>free coins</b> are your balance minus whatever's held in live bets.</p><p><b>Secret forecasts</b> let you lock in what you really think. Nobody sees it until the market settles, and an accurate call sealed at least a day before anyone votes earns up to 50 bonus coins. Any real-life stake, like "loser buys coffee", is optional and just between the two of you.</p><p class="gex">New in Update 2: <b>Rocket League jackpots</b>. <button type="button" class="lnk" data-act="rl-how">See how they work</button></p>`
+    body: () => `<p>Coins are <b>pretend</b>: they can't be bought or cashed out. Your <b>free coins</b> are your balance minus whatever's held in live bets.</p><p><b>Secret forecasts</b> let you lock in what you really think. Nobody sees it until the market settles, and an accurate call sealed at least a day before anyone votes earns up to 50 bonus coins. Any real-life stake, like "loser buys coffee", is optional and just between the two of you.</p><p class="gex">New in Update 2: <b>Rocket League jackpots</b>. <button type="button" class="lnk" data-act="rl-how">See how they work</button> New in 2.1: <b>Everyone bets are pools</b>.</p>`
   }
 ];
 
@@ -121,7 +128,7 @@ function openTour(steps, start = 0, o = {}) {
   setTimeout(() => next.focus(), 50);
 }
 
-// short explainer for the side of an Everyone market
+// short explainer for the side of an Everyone market from before Update 2.1 (pools have howPoolHTML)
 function howGlobalHTML(m) {
   return `<details class="howbox"${guideSeen() ? '' : ' open'}><summary><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>How Everyone bets work</summary>
     <ul><li>Anyone in the group can bet on this.</li><li>Each bet is a pair: one person on Yes, one on No, at a price you two agree. Pick someone, or post an open offer the first taker gets.</li><li>The odds shown are the price of the latest bet.</li><li>You only win or lose on your own bets.</li><li>To settle, ${esc(pname(m.createdBy))}${(m.parties || [])[1] && m.parties[1] !== m.createdBy ? ', ' + esc(pname(m.parties[1])) : ''} and everyone with a bet vote. It settles when they all agree.</li></ul>
