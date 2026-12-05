@@ -623,7 +623,7 @@ function guard() {
 
 // ---------- nav, ticker ----------
 function renderNav() {
-  for (const a of $$('[data-tab]')) { if (a.dataset.tab === (route.v === 'market' || route.v === 'rl' ? 'markets' : route.v)) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); }
+  for (const a of $$('[data-tab]')) { if (a.dataset.tab === (route.v === 'market' || route.v === 'rl' ? 'markets' : route.v === 'fx' ? 'footy' : route.v)) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); }
   const n = needs().length;
   const bn = $('#bellN'); if (bn.textContent !== (n ? String(n) : '')) bn.textContent = n ? String(n) : '';
   const me = S.me && P(S.me);
@@ -662,6 +662,7 @@ function renderTape() {
     if (!m || t.status !== 'matched' || !canSee(m)) continue;
     items.push({ at: t.matchedAt, html: `<a class="tk trade" href="#m-${esc(m.id)}"><span class="zap">${FLAME}</span><b style="color:${pcolor(t.yes)}">${esc(pname(t.yes))}</b><span>took ${m.type === 'multi' ? esc(trunc(olabel(m, t.oid), 18)) + ' ' : ''}Yes @ <b class="num">${t.price}¢</b> ×${t.qty} vs</span><b style="color:${pcolor(t.no)}">${esc(pname(t.no))}</b>${t.iou ? `<span class="muted2">+ ${esc(trunc(t.iou, 20))}</span>` : ''}</a>` });
   }
+  items.push(...fxTapeItems());
   items.sort((a, b) => b.at - a.at);
   const list = items.slice(0, 22).map(i => i.html).join('');
   const html = list ? `<div class="tseg">${list}</div><div class="tseg" aria-hidden="true">${list}</div>` : '<div class="tseg"><a class="tk" href="#markets"><span class="tt">No markets yet.</span><b>Post the first one and get your friend on the hook.</b></a></div>';
@@ -840,7 +841,7 @@ function filtered() {
 function renderHome(v) {
   if (mounted !== 'home') {
     mounted = 'home';
-    v.innerHTML = `<div class="wrap"><section class="rlvsec" id="rlLive" hidden></section></div><section class="board"><canvas class="bfx" aria-hidden="true"></canvas><div class="wrap" id="board"></div></section>
+    v.innerHTML = `<div class="wrap"><section class="fxvsec" id="fxLive" hidden></section><section class="rlvsec" id="rlLive" hidden></section></div><section class="board"><canvas class="bfx" aria-hidden="true"></canvas><div class="wrap" id="board"></div></section>
       <div class="below"><div class="wrap"><div class="loadnote" id="note"></div>
       <div class="hello" id="hello"></div>
       <section class="sec" id="inboxSec" hidden></section>
@@ -867,13 +868,15 @@ function renderHome(v) {
   region($('#hello'), JSON.stringify([P(S.me) && P(S.me).name, ns.length, gr, loading()]), P(S.me) && !loading() ? `<div><h2><span class="wave" aria-hidden="true">👋</span> ${gr}, <span class="nm" style="--me-c:${mc}">${esc(pname(S.me))}</span>.</h2><p>${ns.length ? ns.length + (ns.length === 1 ? ' thing needs' : ' things need') + ' you.' : 'Nothing needs you right now. Start some trouble?'} Next +${ALLOW} coins lands in <span class="cd num" data-until="${nextAllowance()}">${until(nextAllowance())}</span>.</p></div>${ns.length ? '' : '<button class="btn pri" data-act="new">New market</button>'}` : '');
   ib.hidden = !ns.length;
   region(ib, JSON.stringify(ns.map(n => [n.k, n.m && n.m.id, n.t && n.t.id, n.i && n.i.id, n.cc && n.cc.id, n.at])) + JSON.stringify([S.vx.players, inboxAll]), ns.length ? `<div class="sech"><h2>Your move</h2><span class="muted">${ns.length} waiting on you</span></div><div class="inbox">${(inboxAll ? ns : ns.slice(0, 8)).map(inboxRow).join('')}</div>${ns.length > 8 && !inboxAll ? `<button class="btn sm ghost more" data-act="inbox-all">Show all ${ns.length}</button>` : ''}` : '');
+  const fv = $('#fxLive'), fh = fxBannerHTML(); fv.hidden = !fh;
+  region(fv, fxBannerSig(), fh);
   const lv = $('#rlLive'), lh = rlLiveBannerHTML(); lv.hidden = !lh;
   region(lv, rlLiveSig(), lh);
   const rs = $('#rlSec'), rh = rlHomeHTML(); rs.hidden = !rh;
   region(rs, JSON.stringify([RL_T.map(k => S.vx[k]), S.vx.players, Math.floor(now() / 30000), S.me]), rh);
   const { list, cnt, ns: nset, kcnt } = filtered();
   const canMake = !!P(S.me) && !S.readOnly && !loading();
-  region($('#startbar'), JSON.stringify([canMake]), canMake ? `<button type="button" class="sb-t k-duel" data-act="new-kind" data-v="duel"><span class="sb-i">${SWORDS(19)}</span><span><b>Challenge a friend</b><small>1v1 · you set the odds</small></span></button><button type="button" class="sb-t k-pool" data-act="new-kind" data-v="pool"><span class="sb-i">${GLOBE(19)}</span><span><b>Start a pool</b><small>The whole group piles in</small></span></button><button type="button" class="sb-t k-rl" data-act="rl-new"><span class="sb-i">${RL_ICON(19)}</span><span><b>Rocket League night</b><small>Bet on your squad's run</small></span></button>` : '');
+  region($('#startbar'), JSON.stringify([canMake, fxList().filter(m => fxState(m) === 'live' && fxInGroup(m.id)).length]), canMake ? `<button type="button" class="sb-t k-duel" data-act="new-kind" data-v="duel"><span class="sb-i">${SWORDS(19)}</span><span><b>Challenge a friend</b><small>1v1 · you set the odds</small></span></button><button type="button" class="sb-t k-pool" data-act="new-kind" data-v="pool"><span class="sb-i">${GLOBE(19)}</span><span><b>Start a pool</b><small>The whole group piles in</small></span></button><button type="button" class="sb-t k-rl" data-act="rl-new"><span class="sb-i">${RL_ICON(19)}</span><span><b>Rocket League night</b><small>Bet on your squad's run</small></span></button><a class="sb-t k-fx" href="#footy"><span class="sb-i">${BALL(20)}</span><span><b>Matchday</b><small>${(() => { const n = fxList().filter(m => fxState(m) === 'live' && fxInGroup(m.id)).length; return n ? n + ' of our games live now' : 'Premier League &amp; UCL vs the bank'; })()}</small></span></a>` : '');
   region($('#kseg'), JSON.stringify([kcnt, F.kind]), [['all', 'All bets', ''], ['duel', '1v1s', SWORDS(14)], ['pool', 'Pools', GLOBE(14)]].map(([k, l, ic]) => `<button type="button" class="k-${k}" data-act="f-kind" data-v="${k}" aria-pressed="${F.kind === k}">${ic}${l}<b class="num">${kcnt[k]}</b></button>`).join(''));
   $('#mkCnt').textContent = cnt.all ? String(cnt.all) : '';
   const tabs = [['all', 'All'], ['needs', 'Your move'], ['open', 'Open'], ['settling', 'Settling'], ['proposed', 'Proposed'], ['settled', 'Settled'], ['declined', 'Declined']].filter(([k]) => k === 'all' || cnt[k] || F.st === k);
@@ -1203,9 +1206,9 @@ function renderLedger(v) {
     const sig = hash(JSON.stringify(series));
     if ($('#lfig').dataset.sig !== sig) { $('#lfig').dataset.sig = sig; ledChart.set({ series, markers: [], range: 'all', endT: now(), mode: 'auto', fmt: v => fmtC(v), animate: true }); }
   }
-  const KIND = { allow: 'Weekly allowance', bounty: 'Forecast bounty', bet: 'Bet', rl: 'Rocket League', loan: 'Bailout from the bank', repay: 'Paid back the bank' };
+  const KIND = { allow: 'Weekly allowance', bounty: 'Forecast bounty', bet: 'Bet', fx: 'Matchday', rl: 'Rocket League', loan: 'Bailout from the bank', repay: 'Paid back the bank' };
   const evRow = e => `<div class="vote"><span>${KIND[e.kind]}${e.m ? ` <span class="muted">· ${esc(e.m.title.length > 34 ? e.m.title.slice(0, 32) + '…' : e.m.title)}</span>` : ''}<div class="note">${dayStr(e.t)}${e.kind === 'bounty' ? ' · score ' + e.s.toFixed(1) : ''}</div></span><b class="num ${e.d > 0 ? 'up' : e.d < 0 ? 'dn' : ''}">${sgn(e.d)}</b></div>`;
-  const brk = [['Starting coins', START], ['Weekly allowances', s.allowance], ['Forecast bounties', s.bounty], ['Bet profit', s.realized], ...(s.rl ? [['Rocket League', s.rl]] : []), ['Bailouts', s.loaned], ['Paid back to the bank', -s.repaid]];
+  const brk = [['Starting coins', START], ['Weekly allowances', s.allowance], ['Forecast bounties', s.bounty], ['Bet profit', s.realized - s.fx], ...(s.fx ? [['Matchday', s.fx]] : []), ...(s.rl ? [['Rocket League', s.rl]] : []), ['Bailouts', s.loaned], ['Paid back to the bank', -s.repaid]];
   const mine = VP === S.me;
   region($('#lWal'), JSON.stringify([VP, s.events.map(e => [e.t, e.d, e.kind]), s.bal, s.avail, s.debt, mine && canBail(S.me), S.readOnly]), `<div class="box"><h3>Where the coins came from</h3><div class="votes">${brk.map(([k, v]) => `<div class="vote"><span>${k}</span><b class="num ${k !== 'Starting coins' && v > 0 ? 'up' : v < 0 ? 'dn' : ''}">${k === 'Starting coins' ? fmtC(v) : sgn(v)}</b></div>`).join('')}<div class="vote" style="border-top:1px solid var(--line);padding-top:8px"><span><b>Balance</b></span><b class="num">${fmtC(s.bal)}</b></div><div class="vote"><span>Locked in open bets</span><b class="num">${fmtC(s.inPlay)}</b></div><div class="vote"><span><b>Free to bet</b></span><b class="num ${s.avail < BROKE ? 'dn' : ''}">${fmtC(Math.max(0, s.avail))}</b></div></div><p class="note" style="margin:12px 0 0">Forecast bounties pay 2 coins per point a sealed forecast scores above 75, if it was sealed at least a day before anyone called the result.</p></div>
     <div class="box"><h3>Next allowance</h3><div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap"><b class="num up" style="font-size:30px;letter-spacing:-.03em">+${ALLOW}</b><span class="muted">in <span class="cd num" data-until="${nextAllowance()}">${until(nextAllowance())}</span> · every Monday</span></div>
@@ -1246,7 +1249,7 @@ function renderTrophies(v) {
   const lastStreak = (() => { let c = 0; for (let i = s.seq.length - 1; i >= 0 && s.seq[i].won; i--) c++; return c; })();
   const bigWin = s.seq.filter(x => x.won).sort((a, b) => b.p - a.p)[0];
   const bestCall = s.seq.filter(x => x.won).sort((a, b) => impl(a.t, VP) - impl(b.t, VP))[0];
-  region($('#tRec'), JSON.stringify([VP, s.seq.length, s.w, s.l, fc.n, S.vx.players]), `<h3>${VP === S.me ? 'Your' : esc(pname(VP)) + "'s"} record</h3><div class="votes"><div class="vote"><span>Record</span><b class="num">${s.w}–${s.l}</b></div><div class="vote"><span>Current win streak</span><b class="num">${lastStreak}</b></div><div class="vote"><span>Longest win streak</span><b class="num">${streak(s.seq)}</b></div><div class="vote"><span>Biggest win</span><b class="num">${bigWin ? '+' + fmtC(bigWin.p) : '–'}</b></div><div class="vote"><span>Boldest call</span><b>${bestCall ? impl(bestCall.t, VP) + '% on ' + (S.markets[bestCall.t.marketId] && canSee(S.markets[bestCall.t.marketId]) ? esc(S.markets[bestCall.t.marketId].title.slice(0, 24)) : 'a private bet') : '–'}</b></div><div class="vote"><span>Forecast score</span><b class="num">${fc.avg == null ? '–' : fc.avg.toFixed(1)}</b></div></div>`);
+  region($('#tRec'), JSON.stringify([VP, s.seq.length, s.w, s.l, fc.n, S.vx.players]), `<h3>${VP === S.me ? 'Your' : esc(pname(VP)) + "'s"} record</h3><div class="votes"><div class="vote"><span>Record</span><b class="num">${s.w}–${s.l}</b></div><div class="vote"><span>Current win streak</span><b class="num">${lastStreak}</b></div><div class="vote"><span>Longest win streak</span><b class="num">${streak(s.seq)}</b></div><div class="vote"><span>Biggest win</span><b class="num">${bigWin ? '+' + fmtC(bigWin.p) : '–'}</b></div><div class="vote"><span>Boldest call</span><b>${bestCall ? impl(bestCall.t, VP) + '% on ' + (bestCall.t.fx ? esc(bestCall.t.title.slice(0, 24)) : S.markets[bestCall.t.marketId] && canSee(S.markets[bestCall.t.marketId]) ? esc(S.markets[bestCall.t.marketId].title.slice(0, 24)) : 'a private bet') : '–'}</b></div><div class="vote"><span>Forecast score</span><b class="num">${fc.avg == null ? '–' : fc.avg.toFixed(1)}</b></div></div>`);
   $('#tCabH').textContent = (VP === S.me ? 'Your' : pname(VP) + "'s") + ' trophy cabinet · ' + on.size + ' of ' + ACH.length;
   region($('#tCab'), JSON.stringify([VP, [...on]]), ACH.map(a => `<div class="medal ${on.has(a[0]) ? 'on' : 'off'}">${medal(a[0], on.has(a[0]))}<b>${esc(a[1])}</b><span>${esc(a[2])}</span></div>`).join(''));
 }
@@ -1431,7 +1434,7 @@ document.addEventListener('pointerdown', e => {
 
 // ---------- router & render ----------
 let route = { v: 'markets' }, mounted = null, rq = 0;
-function parseHash() { const h = location.hash.slice(1); if (h.startsWith('m-')) return { v: 'market', id: h.slice(2) }; if (h.startsWith('rl-')) return { v: 'rl', id: h.slice(3) }; if (h.startsWith('join-')) return { v: 'join', token: h.slice(5).replace(/[^a-f0-9]/gi, '').slice(0, 64) }; if (h === 'ledger' || h === 'trophies' || h === 'duels' || h === 'group') return { v: h }; return { v: 'markets' }; }
+function parseHash() { const h = location.hash.slice(1); if (h.startsWith('m-')) return { v: 'market', id: h.slice(2) }; if (h.startsWith('rl-')) return { v: 'rl', id: h.slice(3) }; if (h.startsWith('join-')) return { v: 'join', token: h.slice(5).replace(/[^a-f0-9]/gi, '').slice(0, 64) }; if (h.startsWith('fx-')) return { v: 'fx', id: h.slice(3) }; if (h === 'ledger' || h === 'trophies' || h === 'duels' || h === 'group' || h === 'footy') return { v: h }; return { v: 'markets' }; }
 function schedule() { memo = {}; if (!rq) rq = requestAnimationFrame(() => { rq = 0; render(); }); }
 let tapeSig = '';
 function render() {
@@ -1447,6 +1450,8 @@ function render() {
     else if (route.v === 'duels') renderDuels(v);
     else if (route.v === 'ledger') renderLedger(v);
     else if (route.v === 'trophies') renderTrophies(v);
+    else if (route.v === 'footy') renderFooty(v);
+    else if (route.v === 'fx') renderFx(v);
     else renderHome(v);
     poolBarsGo(v);
     rlTick(); popups();
@@ -1590,7 +1595,8 @@ function loadDemo() {
   S.ious = {};
   S.loans = { ln1: { id: 'ln1', uid: J, amount: LOAN, owe: LOAN_OWE, at: d(20) } };
   ls.set('cel:' + Y, ['first']); ls.set('upset:' + Y, []);
-  for (const c of [...COLS, 'myFc']) bump(c);
+  fxDemo(n, [Y, J, MY, SM, AV]);
+  for (const c of [...COLS, 'myFc', 'fx_matches']) bump(c);
   route = parseHash(); if (route.v === 'join') route = { v: 'markets' };
   // Rocket League jackpots: a 3v3 squad with a tournament coming up, a dusty 2v2, and one that's up for grabs
   const rt = (id, cardId, at, res, picks) => { S.rl_tourneys[id] = { id, cardId, startsAt: at, createdAt: at - 3 * 3600000, label: '', ...(res ? { res: { ...res, at: at + 50 * 60000 } } : {}) }; for (const [u, p] of Object.entries(picks || {})) S.rl_picks[id + '--' + u] = { id: id + '--' + u, tourneyId: id, member: u, pick: p, at: at - 3600000 }; };

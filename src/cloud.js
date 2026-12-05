@@ -1,5 +1,5 @@
 // ---------- website backend: Supabase auth, data, realtime, photos ----------
-const DOCS = ['markets', 'trades', 'comments', 'ious', 'seals', 'reveals', 'loans', 'rl_cards', 'rl_tourneys', 'rl_picks', 'rl_reports', 'stakes'];
+const DOCS = ['markets', 'trades', 'comments', 'ious', 'seals', 'reveals', 'loans', 'rl_cards', 'rl_tourneys', 'rl_picks', 'rl_reports', 'stakes', 'fx_games', 'fx_bets'];
 const SITE = location.origin + location.pathname;
 const CONFIGURED = /^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(SUPA_URL) && SUPA_KEY.length > 20;
 const AV_PREFIX = CONFIGURED ? SUPA_URL + '/storage/v1/object/public/avatars/' : '\u0000';
@@ -91,6 +91,10 @@ async function cloudWrite(col, id, op, data) {
     const rid = S.realMe + '--' + id;
     r = op === 'delete' ? await supa.from('forecasts').delete().eq('id', rid)
       : await supa.from('forecasts').upsert({ id: rid, group_id: S.group, member_id: S.realMe, user_id: S.uid, market_id: id, data: merge(S.myFc[id], {}) });
+  } else if (col === 'fx_games') {
+    // a picked game can't change once it's on the board, so this is a plain insert; someone beating you to it is fine
+    r = await supa.from('fx_games').insert({ id, group_id: S.group, data });
+    if (r.error && r.error.code === '23505') r.error = null;
   } else if (DOCS.includes(col)) {
     if (op === 'set') r = await supa.from(col).upsert({ id, group_id: S.group, data });
     else if (op === 'update') r = await supa.rpc('merge_doc', { p_table: col, p_id: id, p_patch: data });
@@ -119,10 +123,13 @@ async function fetchAll() {
   const res = await Promise.all([
     supa.from('groups').select('*').eq('id', g).maybeSingle(),
     supa.from('members').select(MEMBER_COLS).eq('group_id', g),
-    ...DOCS.map(t => pageAll(() => {
-      const q = supa.from(t).select(t === 'markets' ? 'id,data,comment_count' : 'id,data').eq('group_id', g);
-      return t === 'comments' ? q.order('created_at', { ascending: false }) : q.order('id');
-    }, t === 'comments' ? 2000 : 1e6)),
+    ...DOCS.map(t => {
+      const p = pageAll(() => {
+        const q = supa.from(t).select(t === 'markets' ? 'id,data,comment_count' : 'id,data').eq('group_id', g);
+        return t === 'comments' ? q.order('created_at', { ascending: false }) : q.order('id');
+      }, t === 'comments' ? 2000 : 1e6);
+      return t.startsWith('fx_') ? p.catch(() => []) : p; // Matchday tables missing or down shouldn't stop the rest loading
+    }),
     supa.from('forecasts').select('market_id,data').eq('group_id', g).eq('user_id', S.uid)
   ]);
   if (seq !== fetchSeq || g !== S.group) return false;
@@ -139,6 +146,8 @@ async function fetchAll() {
   });
   const my = {}; for (const r of (fc.data || [])) my[r.market_id] = r.data;
   S.myFc = my; bump('myFc');
+  await fxFetch().catch(() => { /* games load again on the next refresh */ });
+  if (seq !== fetchSeq) return false;
   const me = players[S.realMe];
   if (me) { S.role = me.role; if (me.gone) { kicked('You were removed from ' + (grp.data.name || 'the group') + '.'); return false; } }
   return true;
@@ -163,11 +172,33 @@ async function fetchMarketKids(mid) {
     schedule();
   } catch (e) { /* the next refresh picks it up */ }
 }
+// Matchday games are shared by every group: load the last two weeks and the next ten days, plus anything the group bet on
+const fxRowOf = r => ({ ...(r.data || {}), id: r.id, league: r.league, kickoff: +new Date(r.kickoff), status: r.status });
+async function fxFetch() {
+  if (!supa) return;
+  const n = Date.now(), iso = t => new Date(t).toISOString();
+  const rows = await pageAll(() => supa.from('fx_matches').select('id,league,kickoff,status,data').gte('kickoff', iso(n - 14 * DAY)).lte('kickoff', iso(n + 10 * DAY)).order('kickoff'), 3000);
+  const o = {}; for (const r of rows) o[r.id] = fxRowOf(r);
+  const need = [...new Set([...Object.values(S.fx_bets), ...Object.values(S.fx_games)].map(x => x && x.matchId).filter(id => id && !o[id]))];
+  for (let i = 0; i < need.length; i += 100) {
+    const { data, error } = await supa.from('fx_matches').select('id,league,kickoff,status,data').in('id', need.slice(i, i + 100));
+    if (error) throw error;
+    for (const r of data || []) o[r.id] = fxRowOf(r);
+  }
+  S.fx_matches = o; bump('fx_matches'); schedule();
+}
 let revealT = 0;
 const revealSoon = () => { clearTimeout(revealT); revealT = setTimeout(() => { try { autoReveal(); } catch (e) { /* retried on next change */ } }, 600); };
 function onRow(t, p) {
   const ev = p.eventType, row = ev === 'DELETE' ? p.old : p.new;
   if (!row || !row.id) return;
+  if (t === 'fx_matches') {
+    if (ev === 'DELETE') { delete S.fx_matches[row.id]; bump('fx_matches'); schedule(); return; }
+    const prev = S.fx_matches[row.id], m = fxRowOf(row);
+    S.fx_matches[row.id] = m; bump('fx_matches');
+    fxOnChange(prev, m);
+    schedule(); return;
+  }
   if (t === 'groups') {
     if (row.id !== S.group) return;
     if (ev === 'DELETE') return kicked('This group was deleted.');
@@ -203,6 +234,7 @@ function teardownGroup() {
   S.chan = null; fetchSeq++;
   for (const k of Object.keys(pend)) delete pend[k];
   for (const c of COLS) S[c] = {};
+  S.fx_matches = {};
   S.myFc = {}; S.groupRow = null; S.as = null; S.ready = false; S.loaded = false;
   proofUrls.clear();
 }
@@ -212,6 +244,7 @@ function subscribeGroup() {
   for (const t of ['members', ...DOCS]) ch.on('postgres_changes', { event: '*', schema: 'public', table: t, filter: 'group_id=eq.' + g }, p => onRow(t, p));
   for (const t of ['members', 'comments', 'ious', 'forecasts', 'groups', 'rl_tourneys', 'rl_picks']) ch.on('postgres_changes', { event: 'DELETE', schema: 'public', table: t }, p => onRow(t, p));
   ch.on('postgres_changes', { event: '*', schema: 'public', table: 'groups', filter: 'id=eq.' + g }, p => onRow('groups', p));
+  ch.on('postgres_changes', { event: '*', schema: 'public', table: 'fx_matches' }, p => onRow('fx_matches', p));
   ch.on('postgres_changes', { event: '*', schema: 'public', table: 'forecasts', filter: 'user_id=eq.' + S.uid }, p => onRow('forecasts', p));
   ch.subscribe(st => {
     if (S.chan !== ch) return;
