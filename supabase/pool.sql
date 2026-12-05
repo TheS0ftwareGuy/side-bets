@@ -78,13 +78,16 @@ language sql stable security definer set search_path = public as $$
                 else sd in ('y', 'n') end)
       -- one side per person
       and not exists (select 1 from stakes s where s.market_id = mid and s.member_id = mem and s.side <> sd)
-      and (
-        mem = mk.data ->> 'createdBy'
-        or (exists (select 1 from cr)
-            and (sd <> (select side from cr)
-                 -- after the first challenger, anyone can join any side
-                 or exists (select 1 from stakes s where s.market_id = mid and s.side <> (select side from cr))))
-      )
+      and (case when coalesce((mk.data ->> 'hosted')::boolean, false)
+        -- posted without a bet: once someone has accepted the terms, anyone bets on any side
+        then coalesce((mk.data ->> 'accepted')::boolean, false)
+        else (
+          mem = mk.data ->> 'createdBy'
+          or (exists (select 1 from cr)
+              and (sd <> (select side from cr)
+                   -- after the first challenger, anyone can join any side
+                   or exists (select 1 from stakes s where s.market_id = mid and s.side <> (select side from cr))))
+        ) end)
   );
 $$;
 
@@ -137,8 +140,23 @@ begin
       end if;
     end if;
   end if;
+  -- a new pool starts unaccepted: a pool posted without a bet needs someone else to accept it
+  if tg_op = 'INSERT' and coalesce((new.data ->> 'pool')::boolean, false) and coalesce((new.data ->> 'accepted')::boolean, false)
+     and current_user not in ('postgres', 'service_role', 'supabase_admin') then
+    raise exception 'A new pool can''t start accepted.';
+  end if;
   -- a pool keeps its options and close time, and only its creator can call it off, before anyone bets against them
   if tg_op = 'UPDATE' and coalesce((old.data ->> 'pool')::boolean, false) and current_user not in ('postgres', 'service_role', 'supabase_admin') then
+    if coalesce((new.data ->> 'hosted')::boolean, false) <> coalesce((old.data ->> 'hosted')::boolean, false) then raise exception 'not allowed'; end if;
+    if coalesce((old.data ->> 'accepted')::boolean, false) and not coalesce((new.data ->> 'accepted')::boolean, false) then raise exception 'not allowed'; end if;
+    if coalesce((new.data ->> 'accepted')::boolean, false) and not coalesce((old.data ->> 'accepted')::boolean, false) then
+      if not coalesce((old.data ->> 'hosted')::boolean, false)
+         or coalesce(new.data ->> 'acceptedBy', '') = coalesce(old.data ->> 'createdBy', '')
+         or not public.can_act_as(old.group_id, new.data ->> 'acceptedBy')
+         or coalesce((old.data ->> 'declined')::boolean, false) then
+        raise exception 'Someone other than the person who posted it has to accept.';
+      end if;
+    end if;
     if not coalesce((new.data ->> 'pool')::boolean, false) or new.scope <> 'global' then raise exception 'A global bet stays global.'; end if;
     if coalesce(new.data ->> 'type', '') <> coalesce(old.data ->> 'type', '') or coalesce(new.data -> 'outcomes', '[]'::jsonb) <> coalesce(old.data -> 'outcomes', '[]'::jsonb) then
       raise exception 'The options can''t change once coins are in.';
@@ -147,6 +165,7 @@ begin
     if coalesce((old.data ->> 'declined')::boolean, false) and not coalesce((new.data ->> 'declined')::boolean, false) then raise exception 'A called-off bet stays called off.'; end if;
     if coalesce((new.data ->> 'declined')::boolean, false) and not coalesce((old.data ->> 'declined')::boolean, false) and (
       not public.can_act_as(old.group_id, old.data ->> 'createdBy')
+      or (coalesce((old.data ->> 'hosted')::boolean, false) and coalesce((old.data ->> 'accepted')::boolean, false))
       or exists (select 1 from public.stakes s where s.market_id = old.id and s.side is distinct from
                  (select c.side from public.stakes c where c.market_id = old.id and c.member_id = old.data ->> 'createdBy'))
     ) then
