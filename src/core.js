@@ -107,14 +107,19 @@ function pool(m) {
   }
   const votes = Object.values(m.votes || {}).filter(v => v && v.res).map(v => v.at || 0);
   const closeAt = Math.min(m.closeAt || settleT(m), votes.length ? Math.min(...votes) : Infinity);
-  const liveIdx = Math.max(0, feed.findIndex(f => f.side !== cside));
-  return (memo.pl[m.id] = { rows, by, sides, total, cside, challenger: ch ? ch.member : null, live: !!ch, feed, hist, closeAt, liveIdx });
+  // a pool posted without a bet goes live when someone accepts the terms; then anyone bets on any side
+  const hosted = !!m.hosted, live = hosted ? !!m.accepted : !!ch;
+  const liveIdx = Math.max(0, feed.findIndex(f => f.side !== (hosted ? (feed[0] || {}).side : cside)));
+  const twoSided = Object.values(sides).filter(x => x > 0).length >= 2;
+  return (memo.pl[m.id] = { rows, by, sides, total, cside, challenger: ch ? ch.member : null, live, hosted, twoSided, feed, hist, closeAt, liveIdx });
 }
 const mPnl = (m, u) => isPool(m) ? ((poolNet(m) || { net: {} }).net[u] || 0) : tradesOf(m.id).reduce((a, t) => a + pnl(t, u), 0);
 const poolShare = (m, s) => { const p = pool(m); return p.total ? (p.sides[s] || 0) / p.total : 0; };
 // nobody bet against the creator before betting closed: it's off and the coins go back
-const poolDead = m => !!m.declined || (!pool(m).live && now() >= pool(m).closeAt);
-const bettingOpen = m => isPool(m) && !m.declined && now() < pool(m).closeAt;
+const poolDead = m => { const p = pool(m); return !!m.declined || ((!p.live || !p.rows.length) && now() >= p.closeAt); };
+const bettingOpen = m => isPool(m) && !m.declined && now() < pool(m).closeAt && (!m.hosted || !!m.accepted);
+// a pool posted without a bet, still waiting for someone to accept its terms
+const awaitingAccept = m => isPool(m) && !!m.hosted && !m.accepted && !poolDead(m);
 // the result once 48 hours have passed since the first vote: a majority of everyone in the bet decides
 function poolMajority(m) {
   const ps = parties(m), v = m.votes || {};
@@ -185,6 +190,7 @@ function status(m) {
   if (isPool(m)) {
     if (!pool(m).live) return now() >= pool(m).closeAt ? 'declined' : 'proposed';
     const ps = parties(m), v = m.votes || {}, vs = ps.map(p => v[p] && v[p].res).filter(Boolean);
+    if (!ps.length) return now() >= pool(m).closeAt ? 'declined' : 'open'; // accepted, but nobody has bet yet
     if (vs.length === ps.length && vs.every(x => x === vs[0])) return 'settled';
     if (vs.length && poolMajority(m)) return 'settled';
     if (vs.length === ps.length) return 'disputed';
@@ -378,7 +384,7 @@ function needs() {
       const openSlot = m.pending.kind === 'create' && !(m.parties || [])[1] && m.createdBy !== me;
       if (inMarket(m) || openSlot) out.push({ k: 'pend', m, at: m.pending.at });
     }
-    if (isPool(m) && st === 'proposed' && m.createdBy !== me && bettingOpen(m) && now() - (m.createdAt || 0) < 3 * DAY) out.push({ k: 'poolnew', m, at: m.createdAt || 0 });
+    if (isPool(m) && st === 'proposed' && m.createdBy !== me && (m.hosted ? awaitingAccept(m) : bettingOpen(m)) && now() - (m.createdAt || 0) < 3 * DAY) out.push({ k: 'poolnew', m, at: m.createdAt || 0 });
     if (isParty(m) && ((['due', 'resolving'].includes(st) && !(m.votes && m.votes[me] && m.votes[me].res)) || st === 'disputed')) out.push({ k: 'settle', m, st, at: settleT(m) });
   }
   for (const t of Object.values(S.trades)) {
@@ -423,21 +429,22 @@ const act = {
   },
   // Update 2.1: post a global bet as a pool, with your own coins on a side
   async createPool(d) {
-    if (d.amount < POOL_MIN) { toast(`The minimum is ${POOL_MIN} coins.`); throw { code: 'min' }; }
-    needFunds(d.amount);
+    if (!d.hosted) { if (d.amount < POOL_MIN) { toast(`The minimum is ${POOL_MIN} coins.`); throw { code: 'min' }; } needFunds(d.amount); }
     const id = newId(), t = now();
     await write('markets', id, 'set', {
       id, title: d.title, desc: d.desc || '', cat: d.cat, type: d.type, outcomes: d.outcomes, criteria: d.criteria, ...d.settle,
-      scope: 'global', pool: true, closeAt: Math.round(d.closeAt), createdBy: S.me, createdAt: t, parties: [S.me, null], accepted: false, declined: false, pending: null, history: [], votes: {}
+      scope: 'global', pool: true, hosted: !!d.hosted, closeAt: Math.round(d.closeAt), createdBy: S.me, createdAt: t, parties: [S.me, null], accepted: false, declined: false, pending: null, history: [], votes: {}, note: d.hosted ? (d.note || '') : ''
     });
+    if (d.hosted) return id;
     await write('stakes', id + '--' + S.me, 'set', { marketId: id, member: S.me, side: d.side, amount: d.amount, note: d.note || '', at: t, log: [{ a: d.amount, at: t, note: d.note || '' }] });
     return id;
   },
   async stake(m, side, add, note) {
     const p = pool(m), mine = p.by[S.me];
+    if (awaitingAccept(m)) { toast('Someone has to accept the terms before betting opens.'); throw { code: 'accept' }; }
     if (!bettingOpen(m)) { toast('Betting on this one is closed.'); throw { code: 'closed' }; }
     if (mine && mine.side !== side) { toast("You're already on " + sideLabel(m, mine.side) + ". You can't switch sides."); throw { code: 'side' }; }
-    if (!mine && S.me !== m.createdBy && !p.live && side === p.cside) { toast('The first person to join has to take a different side.'); throw { code: 'first' }; }
+    if (!m.hosted && !mine && S.me !== m.createdBy && !p.live && side === p.cside) { toast('The first person to join has to take a different side.'); throw { code: 'first' }; }
     if (!(add >= POOL_MIN)) { toast(`Put in at least ${POOL_MIN} coins.`); throw { code: 'min' }; }
     if (add > poolCap(m)) { toast(`That's over your limit for this bet (${fmtC(Math.max(0, poolCap(m)))} more). No one can put more than a quarter of their coins on one bet.`); throw { code: 'cap' }; }
     needFunds(add);
@@ -446,9 +453,18 @@ const act = {
     SB.confetti && SB.confetti({ colors: [pcolor(S.me), '#ffc43d'] });
   },
   async poolCancel(m) {
-    if (m.createdBy !== S.me || pool(m).live) return toast('Only the person who posted it can call it off, before anyone takes the other side.');
+    if (m.createdBy !== S.me || pool(m).live) return toast(m.hosted ? 'Only the person who posted it can call it off, before anyone accepts.' : 'Only the person who posted it can call it off, before anyone takes the other side.');
     await write('markets', m.id, 'update', { declined: true, declinedBy: S.me });
-    toast('Called off. Your coins are back.');
+    toast(m.hosted ? 'Called off.' : 'Called off. Your coins are back.');
+  },
+  // someone other than the poster agrees the question and rules are fair; that opens betting for everyone
+  async poolAccept(m) {
+    if (!awaitingAccept(m)) return toast('This one is already open, or closed.');
+    if (m.createdBy === S.me) return toast("You posted it, so someone else has to accept.");
+    const t = now();
+    await write('markets', m.id, 'update', { accepted: true, acceptedBy: S.me, acceptedAt: t });
+    stamp('Betting is open', '#7d5cf0');
+    toast('Accepted. Now anyone can bet on any side.');
   },
   async acceptPending(m) {
     const p = m.pending, t = now();

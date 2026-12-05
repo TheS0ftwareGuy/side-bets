@@ -17,13 +17,13 @@ const otherSide = m => { const p = pool(m); return sideKeys(m).find(k => k !== p
 // ---------- the bar ----------
 function poolBarHTML(m, size = 'lg') {
   const p = pool(m), ss = poolSides(m), r = result(m), key = size + ':' + m.id;
-  const waiting = !p.live && !poolDead(m);
+  const waiting = (!p.live && !poolDead(m)) || (p.hosted && !p.total && !m.declined);
   const to = waiting || !p.total ? ss.map(() => 100 / ss.length) : ss.map(s => s.share * 100);
   const from = PBW.get(key) || (size === 'sm' ? to : ss.map(() => 100 / ss.length));
   const segs = ss.map((s, i) => {
     const ghost = waiting && s.k !== p.cside, w = to[i];
     const cls = 'pb-seg' + (ghost ? ' ghost' : '') + (r && r !== 'void' ? (r === s.k ? ' won' : ' lost') : '');
-    const lab = size === 'sm' ? '' : ghost ? `<span class="pb-in">${ss.length > 2 ? '?' : 'Take ' + esc(s.label) + '?'}</span>`
+    const lab = size === 'sm' ? '' : ghost ? `<span class="pb-in">${p.hosted ? esc(ptrunc(s.label, 12)) + '?' : ss.length > 2 ? '?' : 'Take ' + esc(s.label) + '?'}</span>`
       : w >= (size === 'lg' ? 15 : 22) ? `<span class="pb-in"><b>${esc(ptrunc(s.label, size === 'lg' ? 16 : 10))}</b>${waiting ? '' : `<span class="num">${Math.round(w)}%</span>`}</span>` : '';
     return `<i class="${cls}" data-s="${esc(s.k)}" data-w="${w.toFixed(2)}" style="--c:${s.color};width:${from[i]}%">${lab}</i>`;
   }).join('');
@@ -46,14 +46,14 @@ function poolLegendHTML(m) {
   return `<div class="pb-leg${sideKeys(m).length > 2 ? ' multi' : ''}">${poolSides(m).map(s => {
     const x = paysX(m, s.k), more = s.who.length - 5;
     const faces = s.who.slice(0, 5).map(w => avatar(w.member, 'sm')).join('') + (more > 0 ? `<span class="more num">+${more}</span>` : '');
-    return `<div class="pl${r === s.k ? ' won' : ''}" style="--c:${s.color}"><div class="pl-top"><i></i><b>${esc(s.label)}</b>${r === s.k ? '<span class="pl-ck">✓</span>' : ''}${p.live ? `<span class="num pl-pct"><span data-count="${Math.round(s.share * 100)}" data-key="pp-${esc(m.id)}-${esc(s.k)}">${Math.round(s.share * 100)}</span>%</span>` : ''}</div>
+    return `<div class="pl${r === s.k ? ' won' : ''}" style="--c:${s.color}"><div class="pl-top"><i></i><b>${esc(s.label)}</b>${r === s.k ? '<span class="pl-ck">✓</span>' : ''}${p.live && p.total ? `<span class="num pl-pct"><span data-count="${Math.round(s.share * 100)}" data-key="pp-${esc(m.id)}-${esc(s.k)}">${Math.round(s.share * 100)}</span>%</span>` : ''}</div>
       <div class="pl-sub"><span class="num">${fmtC(s.amt)} coins</span>${x && !r ? `<span class="pl-x num" title="What each coin on this side pays back if it wins">pays ${xStr(x)}</span>` : ''}</div>
       <div class="pl-faces">${faces || '<span class="muted">Nobody yet</span>'}</div></div>`;
   }).join('')}</div>`;
 }
 function poolTopHTML(m) {
   const p = pool(m), open = bettingOpen(m), r = result(m), pn = r ? poolNet(m) : null;
-  const close = m.declined ? 'Called off' : poolDead(m) ? 'Nobody took the other side' : open ? (p.closeAt < Infinity ? `Betting closes in <b class="cd num" data-until="${p.closeAt}">${until(p.closeAt)}</b>` : 'Betting is open')
+  const close = m.declined ? 'Called off' : poolDead(m) ? (m.hosted ? 'Nobody accepted in time' : 'Nobody took the other side') : awaitingAccept(m) ? 'Waiting for someone to accept the terms' : open ? (p.closeAt < Infinity ? `Betting closes in <b class="cd num" data-until="${p.closeAt}">${until(p.closeAt)}</b>` : 'Betting is open')
     : r ? (pn && pn.refund ? 'Everyone got their coins back' : `Settled <b>${esc(resLabel(m, r))}</b>`) : 'Betting is closed';
   return `<div class="ptop"><div class="ppot"><small>Pot</small><b class="num"><span data-count="${p.total}" data-key="pot-${esc(m.id)}">${fmtC(p.total)}</span></b><small>${p.rows.length} ${p.rows.length === 1 ? 'person' : 'people'} in</small></div><div class="pclose">${open ? '<span class="pulse"></span>' : ''}${close}</div></div>${poolBarHTML(m, 'lg')}${poolLegendHTML(m)}`;
 }
@@ -63,7 +63,15 @@ function poolPendHTML(m) {
   const p = pool(m), me = S.me, out = [], cr = p.by[m.createdBy], cn = esc(pname(m.createdBy));
   const quiet = 'style="background:var(--panel);border-color:var(--line)"';
   if (m.declined) return `<div class="pend" ${quiet}><h3>Called off</h3><div class="note">${cn} called this off before anyone bet against them. Nobody lost anything.</div></div>`;
-  if (poolDead(m)) return `<div class="pend" ${quiet}><h3>Nobody took the other side</h3><div class="note">Betting closed before anyone bet against ${cn}, so it's off and the coins went back.</div></div>`;
+  if (poolDead(m)) return m.hosted && m.accepted ? `<div class="pend" ${quiet}><h3>Nobody bet</h3><div class="note">Betting closed before anyone put coins in, so it's off.</div></div>` : m.hosted ? `<div class="pend" ${quiet}><h3>Nobody accepted in time</h3><div class="note">Betting closed before anyone accepted the terms, so it's off.</div></div>` : `<div class="pend" ${quiet}><h3>Nobody took the other side</h3><div class="note">Betting closed before anyone bet against ${cn}, so it's off and the coins went back.</div></div>`;
+  if (awaitingAccept(m)) {
+    const note = m.note ? `<div class="note">“${esc(m.note)}”</div>` : '';
+    const when = `<div class="diff"><span>Settles <b>${esc(settleStr(m))}</b></span><span>Betting closes <b>${esc(dayStr(p.closeAt))}</b></span></div>`;
+    out.push(m.createdBy === me
+      ? `<div class="pend"><h3>Waiting for someone to accept</h3><div class="note">You posted this without a bet. Once someone accepts the terms, anyone can bet on any side, you included.</div>${note}${when}${S.readOnly ? '' : `<div class="acts"><button class="btn ghost" data-act="pool-cancel" data-mid="${esc(m.id)}">Call it off</button></div>`}</div>`
+      : `<div class="pend"><h3>${cn} posted this without a bet</h3><div class="note">Check the question and how it resolves. If they're fair, accept the terms and betting opens for everyone, on any side. You don't have to bet yourself.</div>${note}${when}${S.readOnly || !P(me) ? '' : `<div class="acts"><button class="btn pri" data-act="pool-accept" data-mid="${esc(m.id)}">Accept the terms</button></div>`}</div>`);
+    return out.join('');
+  }
   if (!p.live) {
     const os = sideLabel(m, otherSide(m));
     if (!cr) out.push(m.createdBy === me ? `<div class="pend"><h3>Put your coins in to open it</h3><div class="note">Pick your side in the panel. Nobody can join until you're in.</div></div>` : `<div class="pend" ${quiet}><h3>Not open yet</h3><div class="note">Waiting for ${cn} to put their coins in.</div></div>`);
@@ -86,7 +94,7 @@ function upsetBanner(m, pn) {
 
 // ---------- the join panel ----------
 function poolTicketDefaults(m, side) {
-  const p = pool(m), mine = p.by[S.me], ks = sideKeys(m), firstIn = !p.live && S.me !== m.createdBy;
+  const p = pool(m), mine = p.by[S.me], ks = sideKeys(m), firstIn = !p.hosted && !p.live && S.me !== m.createdBy;
   let s = mine ? mine.side : side;
   if (!s || !ks.includes(s) || (firstIn && s === p.cside)) s = ks.find(k => !firstIn || k !== p.cside) || ks[0];
   return { mid: m.id, side: s, amt: Math.max(POOL_MIN, Math.min(50, poolCap(m))), note: '' };
@@ -99,17 +107,17 @@ function poolMineHTML(m) {
   return `<div class="pmine" style="--c:${sideColor(m, mine.side)}"><span class="pm-s">You're on <b>${lab}</b></span><b class="num pm-a">${fmtC(mine.amount)}</b><small>${tail}</small></div>`;
 }
 function poolTicketHTML(m) {
-  if (S.readOnly || !P(S.me) || poolDead(m)) return '';
+  if (S.readOnly || !P(S.me) || poolDead(m) || awaitingAccept(m)) return '';
   const p = pool(m), mine = p.by[S.me], r = result(m);
   if (!bettingOpen(m)) {
     if (mine) return `<div class="box"><h3>Your bet</h3>${poolMineHTML(m)}${r ? '' : '<p class="note" style="margin:10px 0 0">Betting is closed. Now it just has to settle.</p>'}</div>`;
     return r ? '' : `<div class="box"><h3>Betting's closed</h3><p class="note" style="margin:0">You can still watch it play out and talk trash.</p></div>`;
   }
-  if (!p.by[m.createdBy] && S.me !== m.createdBy) return '';
+  if (!p.hosted && !p.by[m.createdBy] && S.me !== m.createdBy) return '';
   if (!PT || PT.mid !== m.id) PT = poolTicketDefaults(m);
   if (mine) PT.side = mine.side;
-  const cap = poolCap(m), firstIn = !p.live && S.me !== m.createdBy;
-  const head = mine ? 'Add to your bet' : m.createdBy === S.me && !p.by[S.me] ? 'Open it with your coins' : firstIn ? 'Bet against ' + esc(pname(m.createdBy)) : 'Join the pool';
+  const cap = poolCap(m), firstIn = !p.hosted && !p.live && S.me !== m.createdBy;
+  const head = mine ? 'Add to your bet' : m.createdBy === S.me && !p.by[S.me] && !p.hosted ? 'Open it with your coins' : firstIn ? 'Bet against ' + esc(pname(m.createdBy)) : 'Join the pool';
   const sides = mine ? '' : `<div class="pside${sideKeys(m).length > 2 ? ' multi' : ''}" role="group" aria-label="Pick your side">${sideKeys(m).map(k => {
     const dis = firstIn && k === p.cside, x = paysX(m, k);
     return `<button type="button" data-ps="${esc(k)}" aria-pressed="${PT.side === k}"${dis ? ' disabled' : ''} style="--c:${sideColor(m, k)}"><b>${esc(sideLabel(m, k))}</b><small>${dis ? 'taken by ' + esc(pname(m.createdBy)) : x ? 'pays ' + xStr(x) : p.sides[k] ? fmtC(p.sides[k]) + ' in' : 'empty so far'}</small></button>`;
@@ -177,6 +185,8 @@ document.addEventListener('click', async e => {
     else location.hash = 'm-' + m.id;
   } else if (a.dataset.act === 'pool-cancel') {
     if (guard()) confirmSheet('Call it off?', 'Nobody has bet against you yet, so your coins come straight back.', 'Call it off', () => act.poolCancel(m).catch(() => {}));
+  } else if (a.dataset.act === 'pool-accept') {
+    if (guard()) confirmSheet('Accept the terms?', `Betting opens for everyone, on any side. You don't have to bet yourself. Read how it resolves first: “${ptrunc(m.criteria || '', 160)}”`, 'Accept the terms', () => act.poolAccept(m).catch(() => {}));
   } else if (a.dataset.act === 'pool-share') poolStory(m);
 });
 
@@ -210,8 +220,8 @@ function poolFeedHTML(m) {
 // ---------- the short explainer beside a pool ----------
 function howPoolHTML(m) {
   const close = pool(m).closeAt;
-  return `<details class="howbox"${prefSeen('news:u21') ? '' : ' open'}><summary>${POOL_GLOBE}How this global bet works</summary>
-    <ul><li>Everyone puts coins on a side. <b>The money on each side is the odds.</b></li><li>The first person in has to bet against ${esc(pname(m.createdBy))}. After that, anyone joins any side.</li><li>Winners get their coins back plus a share of the losing side, split by how much each put in.</li><li>You can add more, but you can't switch sides or take coins out. Max a quarter of your coins on one bet.</li><li>Betting closes ${close < Infinity ? dayStr(close) + ' at ' + new Date(close).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : 'at the close time'}, or at the first call on the result.</li></ul>
+  return `<details class="howbox"${prefSeen('news:u21') ? '' : ' open'}><summary>${POOL_GLOBE}How this pool works</summary>
+    <ul><li>Everyone puts coins on a side. <b>The money on each side is the odds.</b></li><li>${m.hosted ? `${esc(pname(m.createdBy))} posted it without a bet. ${m.accepted ? esc(pname(m.acceptedBy)) + ' accepted the terms, so anyone' : 'Once someone accepts the terms, anyone'} can bet on any side.` : `The first person in has to bet against ${esc(pname(m.createdBy))}. After that, anyone joins any side.`}</li><li>Winners get their coins back plus a share of the losing side, split by how much each put in.</li><li>You can add more, but you can't switch sides or take coins out. Max a quarter of your coins on one bet.</li><li>Betting closes ${close < Infinity ? dayStr(close) + ' at ' + new Date(close).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : 'at the close time'}, or at the first call on the result.</li></ul>
     <button type="button" class="lnk" data-act="guide" data-step="global">See the full guide</button></details>`;
 }
 
@@ -221,13 +231,14 @@ function poolCardHTML(m, needSet, idx = 0) {
   const right = needSet.has(m.id) ? '<span class="ymove">Your move</span>' : open && p.live && p.closeAt < Infinity ? `<span class="cd${p.closeAt - now() < DAY ? ' soon' : ''}" data-until="${p.closeAt}">${until(p.closeAt)}</span>` : stChip(m);
   let btns = '';
   if (m.declined) btns = '';
+  else if (awaitingAccept(m)) btns = m.createdBy === S.me ? '<div class="note">Waiting for someone to accept the terms</div>' : can ? `<button class="btn pri cpjoin" data-act="pool-accept" data-mid="${id}">Accept the terms to open betting</button>` : '';
   else if (!p.live) btns = m.createdBy === S.me ? '<div class="note">Waiting for someone to bet against you</div>' : open && can && p.by[m.createdBy] ? `<button class="btn pri cpjoin" data-act="pool-join" data-mid="${id}" data-side="${esc(otherSide(m))}">${m.type === 'multi' ? 'Bet against ' + esc(pname(m.createdBy)) : 'Take ' + esc(sideLabel(m, otherSide(m))) + ' against ' + esc(pname(m.createdBy))}</button>` : '';
   else if (open && can) btns = mine ? `<div class="cpmine" style="--c:${sideColor(m, mine.side)}"><span>You're on <b>${esc(ptrunc(sideLabel(m, mine.side), 18))}</b> · <span class="num">${fmtC(mine.amount)}</span></span><button class="btn sm" data-act="pool-join" data-mid="${id}" data-side="${esc(mine.side)}">Add more</button></div>`
     : m.type === 'multi' ? `<button class="btn tradeall" data-act="pool-join" data-mid="${id}">Pick from ${sideKeys(m).length} options<span aria-hidden="true">→</span></button>`
     : `<div class="cbtns">${['y', 'n'].map(k => `<button class="btn ${k === 'y' ? 'solid-yes' : 'solid-no'}" data-act="pool-join" data-mid="${id}" data-side="${k}">Join ${k === 'y' ? 'Yes' : 'No'}${paysX(m, k) ? ` <span class="num">${xStr(paysX(m, k))}</span>` : ''}</button>`).join('')}</div>`;
   const ss = poolSides(m), r = result(m);
-  const leg = ss.length > 2 ? `<div class="cpleg multi">${ss.slice().sort((a, b) => b.amt - a.amt).slice(0, 3).map(s => `<span style="--c:${s.color}"><i></i>${esc(ptrunc(s.label, 16))}${r === s.k ? ' ✓' : ''} <b class="num">${p.live ? Math.round(s.share * 100) + '%' : fmtC(s.amt)}</b></span>`).join('')}</div>`
-    : `<div class="cpleg">${ss.map(s => `<span style="--c:${s.color}"><i></i>${esc(s.label)}${r === s.k ? ' ✓' : ''} <b class="num">${p.live ? Math.round(s.share * 100) + '%' : fmtC(s.amt)}</b></span>`).join('')}</div>`;
+  const leg = ss.length > 2 ? `<div class="cpleg multi">${ss.slice().sort((a, b) => b.amt - a.amt).slice(0, 3).map(s => `<span style="--c:${s.color}"><i></i>${esc(ptrunc(s.label, 16))}${r === s.k ? ' ✓' : ''} <b class="num">${p.live && p.total ? Math.round(s.share * 100) + '%' : fmtC(s.amt)}</b></span>`).join('')}</div>`
+    : `<div class="cpleg">${ss.map(s => `<span style="--c:${s.color}"><i></i>${esc(s.label)}${r === s.k ? ' ✓' : ''} <b class="num">${p.live && p.total ? Math.round(s.share * 100) + '%' : fmtC(s.amt)}</b></span>`).join('')}</div>`;
   const nC = Math.max(m._cc || 0, (commentIdx()[m.id] || []).length);
   return `<article class="card pcard" data-mid="${id}" style="--tc:${tc};--i:${Math.min(idx, 12)}"><div class="ctop"><span class="cl">${catChip(m.cat)}${scopeChip(m)}</span><span class="cr">${right}</span></div><div class="cbody"><a class="ctitle" href="#m-${id}">${esc(m.title)}</a>${m.desc ? `<p class="cctx">${esc(m.desc)}</p>` : ''}</div><div class="cpool">${poolBarHTML(m, 'md')}${leg}</div>${btns}<div class="cfoot">${vsLine(m)}<span class="num">Pot ${fmtC(p.total)}${nC ? ` · ${nC} 💬` : ''}</span></div></article>`;
 }
@@ -247,6 +258,7 @@ function poolTickHTML(m, head, href) {
 }
 function poolInboxRow(n) {
   const m = n.m, p = pool(m), cr = p.by[m.createdBy], os = otherSide(m);
+  if (m.hosted) return `<div class="inrow pool"><span class="dot"></span><div class="what"><b>${esc(pname(m.createdBy))}</b> posted <b>${esc(m.title)}</b> without a bet. Accept the terms to open betting for everyone.${m.note ? `<div class="note">“${esc(m.note)}”</div>` : ''}</div><div class="acts"><button class="btn sm pri" data-act="pool-accept" data-mid="${esc(m.id)}">Accept the terms</button></div></div>`;
   const what = `<b>${esc(pname(m.createdBy))}</b> put <b class="num">${fmtC(cr ? cr.amount : 0)}</b> on <b>${esc(sideLabel(m, p.cside))}</b> in <b>${esc(m.title)}</b>. Anyone betting against?${cr && cr.note ? `<div class="note">“${esc(cr.note)}”</div>` : ''}`;
   return `<div class="inrow pool"><span class="dot"></span><div class="what">${what}</div><div class="acts"><button class="btn sm pri" data-act="pool-join" data-mid="${esc(m.id)}" data-side="${esc(os)}">${m.type === 'multi' ? 'Bet against' : 'Take ' + esc(sideLabel(m, os))}</button></div></div>`;
 }
@@ -322,14 +334,17 @@ function seedLine(m) {
 // ---------- the create form: extra fields for a global bet ----------
 function poolFormHTML() {
   return `<div id="nPool" hidden>
+    <div class="fld"><span class="lbl">Your bet</span><div class="seg" id="nPMode"><button type="button" data-m="bet" aria-pressed="true">Bet now</button><button type="button" data-m="host" aria-pressed="false">Post without a bet</button></div><p class="fhint" id="nPModeH" style="margin:0"></p></div>
+    <div id="nPBet">
     <div class="fld"><span class="lbl">Your side</span><div class="seg" id="nPSide"><button type="button" data-v="y" aria-pressed="true">Yes</button><button type="button" data-v="n" aria-pressed="false">No</button></div><div class="quick" id="nPOut" hidden></div></div>
     <div class="fld"><label for="nPAmt">Your coins <span class="muted">(at least ${POOL_MIN})</span></label><div class="pamt"><input id="nPAmt" class="inp num" inputmode="numeric" autocomplete="off" value="50"><div class="quick" id="nPQ"></div></div></div>
+    </div>
     <div class="fld"><span class="lbl">Betting closes</span><div class="quick" id="nPClose"><button type="button" data-c="settle" aria-pressed="true">When it settles</button><button type="button" data-c="1h" aria-pressed="false">1 hour before</button><button type="button" data-c="1d" aria-pressed="false">1 day before</button><button type="button" data-c="custom" aria-pressed="false">Pick a time</button></div><input type="datetime-local" class="inp" id="nPCt" hidden aria-label="Betting closes at"></div>
   </div>`;
 }
 // returns a reader for the pool fields; call it with the outcome list (or null) when the form is submitted
-function wirePoolForm(b, outsEl) {
-  const s = { side: 'y', pick: 0, close: 'settle' }, me = stats(S.me), cap = Math.max(0, Math.min(Math.floor(me.bal * POOL_CAP), me.avail));
+function wirePoolForm(b, outsEl, onChange = () => {}) {
+  const s = { side: 'y', pick: 0, close: 'settle', host: false }, me = stats(S.me), cap = Math.max(0, Math.min(Math.floor(me.bal * POOL_CAP), me.avail));
   const q = b.querySelector('#nPQ'), amt = b.querySelector('#nPAmt');
   q.innerHTML = [10, 25, 50, 100, 250].filter(n => n < cap).map(n => `<button type="button" data-a="${n}">${n}</button>`).join('') + (cap >= POOL_MIN ? `<button type="button" data-a="${cap}">Max ${fmtC(cap)}</button>` : '');
   amt.value = Math.max(POOL_MIN, Math.min(50, cap));
@@ -343,21 +358,26 @@ function wirePoolForm(b, outsEl) {
   outsEl.addEventListener('input', outBtns);
   new MutationObserver(outBtns).observe(outsEl, { childList: true });
   b.querySelector('#nPClose').onclick = e => { const t = e.target.closest('[data-c]'); if (!t) return; s.close = t.dataset.c; $$('#nPClose [data-c]', b).forEach(x => x.setAttribute('aria-pressed', String(x === t))); b.querySelector('#nPCt').hidden = s.close !== 'custom'; };
+  // bet now, or post the question without a bet and let someone accept it first
+  const modeHint = () => { b.querySelector('#nPModeH').innerHTML = s.host ? "<b>No coins from you.</b> Nobody can bet until someone accepts the terms. Then anyone bets on any side, you included." : 'You put coins on a side now. The first person in has to bet against you.'; b.querySelector('#nPBet').hidden = s.host; };
+  b.querySelector('#nPMode').onclick = e => { const t = e.target.closest('[data-m]'); if (!t) return; s.host = t.dataset.m === 'host'; $$('#nPMode [data-m]', b).forEach(x => x.setAttribute('aria-pressed', String(x === t))); modeHint(); onChange(); };
+  modeHint();
   const show = type => { b.querySelector('#nPSide').hidden = type === 'multi'; b.querySelector('#nPOut').hidden = type !== 'multi'; if (type === 'multi') outBtns(); };
   const read = (type, settle, outcomes, rawIds) => {
     const a = Math.floor(+String(amt.value).replace(/\D/g, '') || 0);
-    if (a < POOL_MIN) { toast(`Put in at least ${POOL_MIN} coins.`); return null; }
-    if (a > cap) { toast(cap < POOL_MIN ? "You don't have enough free coins to open a global bet." : `Max ${fmtC(cap)} here: nobody puts more than a quarter of their coins on one bet.`); return null; }
+    if (!s.host && a < POOL_MIN) { toast(`Put in at least ${POOL_MIN} coins.`); return null; }
+    if (!s.host && a > cap) { toast(cap < POOL_MIN ? "You don't have enough free coins to open a pool. Post it without a bet instead." : `Max ${fmtC(cap)} here: nobody puts more than a quarter of their coins on one bet.`); return null; }
     const st = settleT(settle);
     let closeAt = s.close === '1h' ? st - 3600000 : s.close === '1d' ? st - DAY : st;
     if (s.close === 'custom') { const v = b.querySelector('#nPCt').value; closeAt = v ? new Date(v).getTime() : NaN; if (!closeAt) { toast('Pick when betting closes.'); return null; } }
     if (closeAt < now() + 5 * 60000) { toast('Betting has to stay open for at least 5 minutes.'); return null; }
     if (closeAt > st) { toast("Betting can't close after it settles."); return null; }
+    if (s.host) return { hosted: true, closeAt };
     const side = type === 'multi' ? rawIds[s.pick] : s.side;
     if (!side) { toast('Pick your side: give that option a name first.'); return null; }
     return { side, amount: a, closeAt };
   };
-  const state = () => ({ side: s.side, pick: s.pick, amt: Math.floor(+String(amt.value).replace(/\D/g, '') || 0) });
+  const state = () => ({ host: s.host, side: s.side, pick: s.pick, amt: Math.floor(+String(amt.value).replace(/\D/g, '') || 0) });
   return { show, read, state };
 }
 
