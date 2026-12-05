@@ -26,7 +26,7 @@ const GUIDE = [
   {
     id: 'start', title: 'Every bet is a question',
     vis: () => `<div class="gm"><div class="gmh">${catChip('Sports')}<span class="scope d">1v1</span></div><b>Will the Leafs make the second round?</b><div class="gmo"><span class="num">35%</span><small>chance</small></div><div class="gmf"><span>Settles Jun 30, 2027</span><span>Resolves when: the NHL bracket shows it</span></div></div>`,
-    body: () => `<p>Someone asks a yes-or-no question (or one with a few options), sets the <b>opening odds</b>, a <b>settle date</b>, and writes down <b>exactly how it gets decided</b>.</p><p>Nothing is live until the other side accepts those terms. They can also counter with different odds or a different date.</p><p class="gex">Everyone bets skip the opening odds: they're pools, and the money sets the odds. More on that in a moment.</p>`
+    body: () => `<p>Someone asks a yes-or-no question (or one with a few options), sets the <b>opening odds</b>, a <b>settle date</b>, and writes down <b>exactly how it gets decided</b>.</p><p>Nothing is live until the other side accepts those terms. They can also counter with different odds or a different date.</p><p class="gex">Pools skip the opening odds: the money sets the odds. More on that in a moment.</p>`
   },
   {
     id: 'price', title: 'The price is the chance',
@@ -45,13 +45,13 @@ const GUIDE = [
     body: () => `<p>Placing a bet sends an <b>offer</b>. The other person can <b>accept</b> it, <b>counter</b> with a different price or amount, or <b>decline</b>. You can cancel your offer any time before it's accepted.</p><p>Once it's accepted, it's locked in. The coins you put in are <b>held</b> until the bet settles, so you can't spend them twice.</p>`
   },
   {
-    id: 'kinds', title: '1v1 or Everyone',
-    vis: () => `<div class="gtwo"><div class="gk d"><span class="scope d">1v1</span><div class="gfaces">${gAv('You', GC.you)}<i>vs</i>${gAv('Jordan', GC.jo)}</div><ul><li>Just you and one friend</li><li>Nobody else sees it, its bets or its chat</li><li>Changing the odds or date needs both of you</li></ul></div><div class="gk g"><span class="scope g">Everyone</span><div class="gfaces">${gAv('You', GC.you)}${gAv('Ava', GC.ava)}${gAv('Ben', GC.ben)}${gAv('Cal', GC.cal)}</div><ul><li>The whole group sees it</li><li>Everyone's coins go in one pot</li><li>The money on each side sets the odds</li></ul></div></div>`,
-    body: () => `<p>You pick which kind when you make a market. A 1v1 can also <b>go global</b> later if both of you agree: it turns into a pool everyone can join, and it can't go back.</p>`
+    id: 'kinds', title: '1v1 or pool',
+    vis: () => `<div class="gtwo"><div class="gk d"><span class="scope d">1v1</span><div class="gfaces">${gAv('You', GC.you)}<i>vs</i>${gAv('Jordan', GC.jo)}</div><ul><li>Just you and one friend</li><li>Nobody else sees it, its bets or its chat</li><li>Changing the odds or date needs both of you</li></ul></div><div class="gk g"><span class="scope g">Pool</span><div class="gfaces">${gAv('You', GC.you)}${gAv('Ava', GC.ava)}${gAv('Ben', GC.ben)}${gAv('Cal', GC.cal)}</div><ul><li>The whole group sees it</li><li>Everyone's coins go in one pot</li><li>The money on each side sets the odds</li></ul></div></div>`,
+    body: () => `<p>It's the first thing you pick when you make a market. A 1v1 can also <b>go global</b> later if both of you agree: it turns into a pool everyone can join, and it can't go back.</p>`
   },
   {
-    id: 'global', title: 'Everyone bets are pools',
-    vis: () => `<div class="gpoolv"><div class="gq"><span class="scope g">Everyone</span><b>Will it snow 30 cm in one storm?</b></div>
+    id: 'global', title: 'How a pool works',
+    vis: () => `<div class="gpoolv"><div class="gq"><span class="scope g">Pool</span><b>Will it snow 30 cm in one storm?</b></div>
       <div class="pbar md"><div class="pb-track"><i class="pb-seg" style="--c:var(--yes);width:62%"><span class="pb-in"><b>Yes</b><span class="num">62%</span></span></i><i class="pb-seg" style="--c:var(--no);width:38%"><span class="pb-in"><b>No</b><span class="num">38%</span></span></i></div></div>
       <div class="gpl"><div><span class="side-y num">Yes · 620</span><span class="gfc">${gAv('Ava', GC.ava, 'sm')}${gAv('Cal', GC.cal, 'sm')}${gAv('You', GC.you, 'sm')}</span><small>pays 1.61×</small></div><div><span class="side-n num">No · 380</span><span class="gfc">${gAv('Ben', GC.ben, 'sm')}${gAv('Jordan', GC.jo, 'sm')}</span><small>pays 2.63×</small></div></div>
       <div class="gjoin">${gAv('Ben', GC.ben, 'sm')}<span><b>Ben</b> joined <b class="side-n">No</b> <span class="num">+200</span> · “Not a chance”</span></div></div>`,
@@ -69,7 +69,7 @@ const GUIDE = [
   {
     id: 'coins', title: 'Coins and extras',
     vis: () => `<div class="gtiles"><div><b class="num">${fmtC(START)}</b><small>coins to start</small></div><div><b class="num">+${ALLOW}</b><small>every Monday</small></div><div><b>Bounties</b><small>seal a forecast early, earn coins if you're sharp</small></div><div><b>Bailout</b><small>under ${BROKE} free? borrow ${LOAN}, repay ${LOAN_OWE} from half of each win</small></div></div>`,
-    body: () => `<p>Coins are <b>pretend</b>: they can't be bought or cashed out. Your <b>free coins</b> are your balance minus whatever's held in live bets.</p><p><b>Secret forecasts</b> let you lock in what you really think. Nobody sees it until the market settles, and an accurate call sealed at least a day before anyone votes earns up to 50 bonus coins. Any real-life stake, like "loser buys coffee", is optional and just between the two of you.</p><p class="gex">New in Update 2: <b>Rocket League jackpots</b>. <button type="button" class="lnk" data-act="rl-how">See how they work</button> New in 2.1: <b>Everyone bets are pools</b>.</p>`
+    body: () => `<p>Coins are <b>pretend</b>: they can't be bought or cashed out. Your <b>free coins</b> are your balance minus whatever's held in live bets.</p><p><b>Secret forecasts</b> let you lock in what you really think. Nobody sees it until the market settles, and an accurate call sealed at least a day before anyone votes earns up to 50 bonus coins. Any real-life stake, like "loser buys coffee", is optional and just between the two of you.</p><p class="gex">New in Update 2: <b>Rocket League jackpots</b>. <button type="button" class="lnk" data-act="rl-how">See how they work</button> New in 2.1: <b>pools</b> the whole group can bet in.</p>`
   }
 ];
 

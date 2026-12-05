@@ -229,13 +229,13 @@ function poolCardHTML(m, needSet, idx = 0) {
   const leg = ss.length > 2 ? `<div class="cpleg multi">${ss.slice().sort((a, b) => b.amt - a.amt).slice(0, 3).map(s => `<span style="--c:${s.color}"><i></i>${esc(ptrunc(s.label, 16))}${r === s.k ? ' ✓' : ''} <b class="num">${p.live ? Math.round(s.share * 100) + '%' : fmtC(s.amt)}</b></span>`).join('')}</div>`
     : `<div class="cpleg">${ss.map(s => `<span style="--c:${s.color}"><i></i>${esc(s.label)}${r === s.k ? ' ✓' : ''} <b class="num">${p.live ? Math.round(s.share * 100) + '%' : fmtC(s.amt)}</b></span>`).join('')}</div>`;
   const nC = Math.max(m._cc || 0, (commentIdx()[m.id] || []).length);
-  return `<article class="card pcard" data-mid="${id}" style="--tc:${tc};--i:${Math.min(idx, 12)}"><div class="ctop"><span class="cl">${catChip(m.cat)}<span class="scope g">Everyone</span></span><span class="cr">${right}</span></div><div class="cbody"><a class="ctitle" href="#m-${id}">${esc(m.title)}</a>${m.desc ? `<p class="cctx">${esc(m.desc)}</p>` : ''}</div><div class="cpool">${poolBarHTML(m, 'md')}${leg}</div>${btns}<div class="cfoot">${vsLine(m)}<span class="num">Pot ${fmtC(p.total)}${nC ? ` · ${nC} 💬` : ''}</span></div></article>`;
+  return `<article class="card pcard" data-mid="${id}" style="--tc:${tc};--i:${Math.min(idx, 12)}"><div class="ctop"><span class="cl">${catChip(m.cat)}${scopeChip(m)}</span><span class="cr">${right}</span></div><div class="cbody"><a class="ctitle" href="#m-${id}">${esc(m.title)}</a>${m.desc ? `<p class="cctx">${esc(m.desc)}</p>` : ''}</div><div class="cpool">${poolBarHTML(m, 'md')}${leg}</div>${btns}<div class="cfoot">${vsLine(m)}<span class="num">Pot ${fmtC(p.total)}${nC ? ` · ${nC} 💬` : ''}</span></div></article>`;
 }
 function poolSpotHTML(m) {
   const p = pool(m), id = esc(m.id), tc = CATS[m.cat] || '#8a94a3', open = bettingOpen(m), can = P(S.me) && !S.readOnly, mine = p.by[S.me];
   const last = p.feed[p.feed.length - 1];
   const btns = open && can && !mine && m.type !== 'multi' ? `<div class="cbtns">${['y', 'n'].map(k => `<button class="btn ${k === 'y' ? 'solid-yes' : 'solid-no'}" data-act="pool-join" data-mid="${id}" data-side="${k}">Join ${k === 'y' ? 'Yes' : 'No'}${paysX(m, k) ? ` <span class="num">pays ${xStr(paysX(m, k))}</span>` : ''}</button>`).join('')}</div>` : open && can ? `<button class="btn tradeall" data-act="pool-join" data-mid="${id}">${mine ? 'Add to your bet' : 'Join the pool'}<span aria-hidden="true">→</span></button>` : '';
-  return `<article class="card spot pspot" data-mid="${id}" style="--tc:${tc}"><div class="spl"><div class="ctop"><span class="spk">${FLAME}Spotlight</span>${catChip(m.cat)}<span class="scope g">Everyone</span></div><a class="stitle" href="#m-${id}">${esc(m.title)}</a>${m.desc ? `<p class="sctx">${esc(m.desc)}</p>` : ''}<div class="smeta">${vsLine(m)}${last ? `<span>${esc(pname(last.u))} joined ${ago(last.at)}</span>` : ''}${open && p.closeAt < Infinity ? `<span>betting closes in <b class="cd" data-until="${p.closeAt}">${until(p.closeAt)}</b></span>` : ''}</div></div><div class="spr"><div class="ppot sm"><small>Pot</small><b class="num">${fmtC(p.total)}</b></div>${poolBarHTML(m, 'md')}${poolLegendHTML(m)}${btns}</div></article>`;
+  return `<article class="card spot pspot" data-mid="${id}" style="--tc:${tc}"><div class="spl"><div class="ctop"><span class="spk">${FLAME}Spotlight</span>${catChip(m.cat)}${scopeChip(m)}</div><a class="stitle" href="#m-${id}">${esc(m.title)}</a>${m.desc ? `<p class="sctx">${esc(m.desc)}</p>` : ''}<div class="smeta">${vsLine(m)}${last ? `<span>${esc(pname(last.u))} joined ${ago(last.at)}</span>` : ''}${open && p.closeAt < Infinity ? `<span>betting closes in <b class="cd" data-until="${p.closeAt}">${until(p.closeAt)}</b></span>` : ''}</div></div><div class="spr"><div class="ppot sm"><small>Pot</small><b class="num">${fmtC(p.total)}</b></div>${poolBarHTML(m, 'md')}${poolLegendHTML(m)}${btns}</div></article>`;
 }
 function poolTickHTML(m, head, href) {
   const p = pool(m), r = result(m), st = status(m);
@@ -325,7 +325,6 @@ function poolFormHTML() {
     <div class="fld"><span class="lbl">Your side</span><div class="seg" id="nPSide"><button type="button" data-v="y" aria-pressed="true">Yes</button><button type="button" data-v="n" aria-pressed="false">No</button></div><div class="quick" id="nPOut" hidden></div></div>
     <div class="fld"><label for="nPAmt">Your coins <span class="muted">(at least ${POOL_MIN})</span></label><div class="pamt"><input id="nPAmt" class="inp num" inputmode="numeric" autocomplete="off" value="50"><div class="quick" id="nPQ"></div></div></div>
     <div class="fld"><span class="lbl">Betting closes</span><div class="quick" id="nPClose"><button type="button" data-c="settle" aria-pressed="true">When it settles</button><button type="button" data-c="1h" aria-pressed="false">1 hour before</button><button type="button" data-c="1d" aria-pressed="false">1 day before</button><button type="button" data-c="custom" aria-pressed="false">Pick a time</button></div><input type="datetime-local" class="inp" id="nPCt" hidden aria-label="Betting closes at"></div>
-    <p class="note pool-rule">${POOL_GLOBE} The first person in has to bet against you. After that anyone joins either side, and the money sets the odds.</p>
   </div>`;
 }
 // returns a reader for the pool fields; call it with the outcome list (or null) when the form is submitted
@@ -358,7 +357,8 @@ function wirePoolForm(b, outsEl) {
     if (!side) { toast('Pick your side: give that option a name first.'); return null; }
     return { side, amount: a, closeAt };
   };
-  return { show, read };
+  const state = () => ({ side: s.side, pick: s.pick, amt: Math.floor(+String(amt.value).replace(/\D/g, '') || 0) });
+  return { show, read, state };
 }
 
 // ---------- what's new: Update 2.1, with Update 3 still on the touchline ----------
