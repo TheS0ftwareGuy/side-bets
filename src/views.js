@@ -776,7 +776,7 @@ function filtered() {
 function renderHome(v) {
   if (mounted !== 'home') {
     mounted = 'home';
-    v.innerHTML = `<section class="board"><canvas class="bfx" aria-hidden="true"></canvas><div class="wrap" id="board"></div></section>
+    v.innerHTML = `<div class="wrap"><section class="rlvsec" id="rlLive" hidden></section></div><section class="board"><canvas class="bfx" aria-hidden="true"></canvas><div class="wrap" id="board"></div></section>
       <div class="below"><div class="wrap"><div class="loadnote" id="note"></div>
       <div class="hello" id="hello"></div>
       <section class="sec" id="inboxSec" hidden></section>
@@ -801,6 +801,8 @@ function renderHome(v) {
   region($('#hello'), JSON.stringify([P(S.me) && P(S.me).name, ns.length, gr, loading()]), P(S.me) && !loading() ? `<div><h2><span class="wave" aria-hidden="true">👋</span> ${gr}, <span class="nm" style="--me-c:${mc}">${esc(pname(S.me))}</span>.</h2><p>${ns.length ? ns.length + (ns.length === 1 ? ' thing needs' : ' things need') + ' you.' : 'Nothing needs you right now. Start some trouble?'} Next +${ALLOW} coins lands in <span class="cd num" data-until="${nextAllowance()}">${until(nextAllowance())}</span>.</p></div>${ns.length ? '' : '<button class="btn pri" data-act="new">New market</button>'}` : '');
   ib.hidden = !ns.length;
   region(ib, JSON.stringify(ns.map(n => [n.k, n.m && n.m.id, n.t && n.t.id, n.i && n.i.id, n.cc && n.cc.id, n.at])) + JSON.stringify([S.vx.players, inboxAll]), ns.length ? `<div class="sech"><h2>Your move</h2><span class="muted">${ns.length} waiting on you</span></div><div class="inbox">${(inboxAll ? ns : ns.slice(0, 8)).map(inboxRow).join('')}</div>${ns.length > 8 && !inboxAll ? `<button class="btn sm ghost more" data-act="inbox-all">Show all ${ns.length}</button>` : ''}` : '');
+  const lv = $('#rlLive'), lh = rlLiveBannerHTML(); lv.hidden = !lh;
+  region(lv, rlLiveSig(), lh);
   const rs = $('#rlSec'), rh = rlHomeHTML(); rs.hidden = !rh;
   region(rs, JSON.stringify([RL_T.map(k => S.vx[k]), S.vx.players, Math.floor(now() / 30000), S.me]), rh);
   const { list, cnt, ns: nset } = filtered();

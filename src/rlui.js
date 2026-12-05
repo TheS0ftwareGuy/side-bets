@@ -50,6 +50,42 @@ function rlHomeHTML() {
   return `<div class="sech"><h2>${RL_ICON(20)} Rocket League jackpots</h2><span class="sechr"><button class="lnk" data-act="rl-how">How it works</button><button class="btn sm" data-act="rl-new">New tournament</button></span></div><div class="rlgrid">${list.map(rlCardHTML).join('')}</div>`;
 }
 
+// ---------- the live banner on the Markets page: shows from the moment picks lock until the hour is up ----------
+function rlLiveList() {
+  const out = [];
+  for (const cc of rlActive()) { const t = cc.open; if (t && !t.res && rlPhase(t) === 'live') out.push({ cc, t }); }
+  return out.sort((a, b) => (rlIn(b.cc) - rlIn(a.cc)) || a.t.startsAt - b.t.startsAt);
+}
+const rlLiveSig = () => JSON.stringify([rlLiveList().map(({ cc, t }) => [t.id, now() < t.startsAt, rlCheck(t).got.length, rlState().picks[t.id] || {}, cc.jack]), S.vx.players, S.me]);
+function rlLiveBannerHTML() {
+  return rlLiveList().map(({ cc, t }) => {
+    const c = cc.c, pre = now() < t.startsAt, ck = rlCheck(t), pk = rlState().picks[t.id] || {}, who = Object.keys(pk), mine = rlIn(cc);
+    const end = t.startsAt + RL.LEN, f = pre ? 1 : clamp((end - now()) / RL.LEN, 0, 1);
+    const tag = pre ? `<span class="rlv-tag soon"><i></i>Picks locked</span>` : ck.got.length ? `<span class="rlv-tag"><i></i>Results coming in</span>` : `<span class="rlv-tag"><i></i>Live</span>`;
+    const picks = who.length ? who.map(u => `<span class="rlv-pk">${avatar(u, 'sm')}<span>${esc(u === S.me ? 'You' : pname(u))}</span><b>${esc(RL_SHORT[pk[u]])}</b></span>`).join('') : '<span class="rlv-none">No picks this time</span>';
+    const go = mine ? (pre ? 'Good luck' : ck.got.length ? 'Enter your result' : 'Done early? Enter result') : 'Watch it';
+    return `<a class="rlv" href="#rl-${esc(cc.id)}" data-start="${t.startsAt}" data-end="${end}" data-ph="${pre ? 'pre' : 'live'}" style="--f:${f.toFixed(4)}" aria-label="${esc((pre ? 'Starting soon: ' : 'Live now: ') + rlTourTitle(cc, t))}">
+      <span class="rlv-fx" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><span class="rlv-ball"></span></span>
+      <span class="rlv-main"><span class="rlv-top">${tag}<span class="rlv-mode">${RL_ICON(14)}${esc(rlCardMode(c))}</span></span>
+        <b class="rlv-h">${esc(rlTourTitle(cc, t))}</b>
+        <span class="rlv-who"><span class="rlfaces">${rlFaces(c, 'sm')}</span><span>${esc(rlLineupName(c, 3))}</span></span></span>
+      <span class="rlv-jack"><small>Jackpot on the line</small><b class="num">${fmtC(cc.jack)}</b><span>${who.length ? `+${fmtC(who.length * RL.BUY)} in buy-ins` : 'No buy-ins yet'}</span></span>
+      <span class="rlv-picks"><small>The picks</small><span class="rlv-pl">${picks}</span></span>
+      <span class="rlv-ring"><svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="27"/><circle class="arc" cx="32" cy="32" r="27" pathLength="1"/></svg><span class="rlv-t"><small>${pre ? 'starts in' : 'time left'}</small><b class="num rlv-cd" data-to="${pre ? t.startsAt : end}">${rlMmss((pre ? t.startsAt : end) - now())}</b></span></span>
+      <span class="rlv-go">${go}<span aria-hidden="true">→</span></span></a>`;
+  }).join('');
+}
+const rlMmss = ms => { const s = Math.max(0, Math.ceil(ms / 1000)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+// keep the ring draining and the clock ticking, and redraw when a banner moves from "starting" to "live" or its hour is up
+setInterval(() => {
+  for (const el of $$('.rlv[data-end]')) {
+    const n = now(), st = +el.dataset.start, end = +el.dataset.end, cd = $('.rlv-cd', el);
+    el.style.setProperty('--f', (n < st ? 1 : clamp((end - n) / RL.LEN, 0, 1)).toFixed(4));
+    if (cd) cd.textContent = rlMmss(+cd.dataset.to - n);
+    if (el.dataset.ph !== (n < st ? 'pre' : n < end ? 'live' : 'over')) { el.dataset.ph = 'x'; schedule(); }
+  }
+}, 1000);
+
 // ---------- the jackpot page ----------
 function renderRl(v) {
   const cc = rlState().C[route.id];
