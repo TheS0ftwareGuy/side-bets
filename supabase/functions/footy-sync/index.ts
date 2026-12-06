@@ -38,6 +38,13 @@ export function bzStatus(e) {
   if (s === 'unresolved') return 'SUSP'; // the backup feed decides these
   return 'LIVE';
 }
+// which Survivor round a game belongs to: a Premier League matchweek, a Champions League matchday, or a knockout stage
+export function roundKey(lg, rn, stage) {
+  const st = String(stage || '').toLowerCase();
+  if (lg === 'PL') return rn ? 'pl-' + rn : '';
+  if (!st || /league/.test(st)) return rn ? 'cl-md' + rn : '';
+  return 'cl-ko-' + st.replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+}
 export function bzRow(e, lg, now = Date.now()) {
   const st = bzStatus(e), et = one(e.extra_time_score);
   let elapsed = e.current_minute ?? null, extra = null;
@@ -49,8 +56,9 @@ export function bzRow(e, lg, now = Date.now()) {
     round: e.round_label || e.round_name || (e.round_number ? 'Round ' + e.round_number : ''),
     home: { name: e.home_team || 'Home', id: e.home_team_id ?? null }, away: { name: e.away_team || 'Away', id: e.away_team_id ?? null },
     score: { h: h == null ? null : h + (et && et.home || 0), a: a == null ? null : a + (et && et.away || 0) },
-    syncedAt: now, src: 'bsd'
+    syncedAt: now, src: 'bsd', rn: e.round_number ?? null, stage: e.stage || '', rk: roundKey(lg, e.round_number, e.stage)
   };
+  const ps = one(e.penalty_shootout); if (ps && ps.home != null) row.pens = { h: ps.home, a: ps.away };
   if (FINAL.includes(st) && h != null && a != null) { row.ft = { h, a }; row.endAt = now; }
   if (OFF.includes(st)) row.void = true;
   return row;
@@ -81,8 +89,10 @@ export function fdRow(m, lg, now = Date.now()) {
     id: 'fd:' + m.id, league: lg, kickoff: Date.parse(m.utcDate), status, elapsed: null, extra: null,
     round: m.matchday ? (lg === 'CL' ? 'Matchday ' : 'Matchweek ') + m.matchday : '',
     home: { name: (m.homeTeam && (m.homeTeam.name || m.homeTeam.shortName)) || 'Home' }, away: { name: (m.awayTeam && (m.awayTeam.name || m.awayTeam.shortName)) || 'Away' },
-    score: { h: sc.fullTime ? sc.fullTime.home : null, a: sc.fullTime ? sc.fullTime.away : null }, syncedAt: now, src: 'fd'
+    score: { h: sc.fullTime ? sc.fullTime.home : null, a: sc.fullTime ? sc.fullTime.away : null }, syncedAt: now, src: 'fd',
+    rn: m.matchday ?? null, stage: m.stage || '', rk: roundKey(lg, m.matchday, m.stage === 'LEAGUE_STAGE' || m.stage === 'REGULAR_SEASON' ? '' : m.stage)
   };
+  if (sc.penalties && sc.penalties.home != null) row.pens = { h: sc.penalties.home, a: sc.penalties.away };
   // we only trust a 90-minute score: after extra time the feed must say what it was
   if (FINAL.includes(status) && reg && reg.home != null) { row.ft = { h: reg.home, a: reg.away }; row.endAt = now; }
   else if (FINAL.includes(status)) row.status = 'SUSP';
@@ -147,13 +157,26 @@ export function matchOdds(evs, rows, now = Date.now()) {
   return out;
 }
 
+// ---------- Vinnie's daily boost ----------
+export function torontoDay(t) { try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Toronto' }).format(t); } catch (e) { return new Date(t - 5 * HOUR).toISOString().slice(0, 10); } }
+export function pickBoost(rows, day, now = Date.now()) {
+  const ok = rows.filter(r => r.odds && r.odds.h && !r.boost && r.books !== 'model');
+  const soon = ok.filter(r => r.kickoff - now < 36 * HOUR), pool = soon.length ? soon : ok;
+  const opts = []; for (const r of pool) for (const p of ['h', 'a']) if (r.odds[p] >= 1.6 && r.odds[p] <= 4.5) opts.push({ r, p });
+  if (!opts.length) return null;
+  let h = 0; for (const ch of day) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  const { r, p } = opts[h % opts.length];
+  return { id: r.id, boost: { pick: p, odds: Math.min(MAX_ODDS, Math.round(r.odds[p] * 125) / 100), was: r.odds[p], day } };
+}
+
 // ---------- one run ----------
 export async function run(env, fetchFn = fetch, now = Date.now()) {
   const url = env.SUPABASE_URL, key = env.SERVICE_KEY;
   const db = async (fn, args) => {
     const r = await fetchFn(`${url}/rest/v1/rpc/${fn}`, { method: 'POST', headers: { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, body: JSON.stringify(args) });
-    if (!r.ok) throw new Error(`${fn}: ${r.status} ${await r.text()}`);
-    return r.json();
+    const t = await r.text();
+    if (!r.ok) throw new Error(`${fn}: ${r.status} ${t}`);
+    return t ? JSON.parse(t) : null; // functions that return nothing answer with an empty body
   };
   const rows = async q => {
     const r = await fetchFn(`${url}/rest/v1/fx_matches?select=data&${q}`, { headers: { apikey: key, Authorization: `Bearer ${key}` } });
@@ -164,7 +187,7 @@ export async function run(env, fetchFn = fetch, now = Date.now()) {
   const st = await db('fx_sync_claim', { p_gap_ms: 45000 });
   if (!st) return { skipped: true };
   const day = iso(now).slice(0, 10), log = [];
-  const s = { day, calls: st.day === day ? st.calls || 0 : 0, fixAt: st.fixAt || 0, fdAt: st.fdAt || 0, oddsAt: st.oddsAt || 0, sweepAt: st.sweepAt || 0, incAt: st.incAt || {}, tried: st.tried || {}, bzCount: st.bzCount || {}, oddsLeft: st.oddsLeft ?? null, errAt: st.errAt || 0 };
+  const s = { boostDay: st.boostDay || '', boostTry: st.boostTry || 0, day, calls: st.day === day ? st.calls || 0 : 0, fixAt: st.fixAt || 0, fdAt: st.fdAt || 0, oddsAt: st.oddsAt || 0, sweepAt: st.sweepAt || 0, incAt: st.incAt || {}, tried: st.tried || {}, bzCount: st.bzCount || {}, oddsLeft: st.oddsLeft ?? null, errAt: st.errAt || 0 };
   let paid = false; // set when BSD says an endpoint needs a paid plan
   const bsd = async (path) => {
     if (!env.BSD_KEY) throw new Error('BSD_KEY is not set');
@@ -185,7 +208,6 @@ export async function run(env, fetchFn = fetch, now = Date.now()) {
     return out;
   };
   const step = async (name, fn) => { try { await fn(); } catch (e) { log.push(`${name} error: ${(e && e.message) || e}`); s.errAt = now; } };
-  const lgOf = id => Object.keys(BSD_LEAGUES).find(k => BSD_LEAGUES[k] === id);
 
   // 1. fixtures for yesterday through the next 10 days, every 2 hours
   if (now - s.fixAt > 2 * HOUR) await step('fixtures', async () => {
@@ -295,6 +317,15 @@ export async function run(env, fetchFn = fetch, now = Date.now()) {
     }
     if (upd.length) await db('fx_upsert', { p_rows: upd });
     s.fdAt = now; log.push(`backup ${upd.length}`);
+  });
+
+  // 6. Vinnie's daily boost: once a day, one win price 25% juicier (still capped at 10x)
+  const tday = torontoDay(now);
+  if (s.boostDay !== tday && now - (s.boostTry || 0) > HOUR) await step('boost', async () => {
+    s.boostTry = now; // no priced games yet: try again in an hour
+    const up = await rows(`kickoff=gt.${iso(now + 2 * HOUR)}&kickoff=lt.${iso(now + 5 * DAY)}&status=in.(NS,TBD)&order=kickoff`);
+    const pick = pickBoost(up, tday, now);
+    if (pick) { await db('fx_set_boost', { p_rows: [pick] }); log.push(`boost ${pick.id} ${pick.boost.pick} ${pick.boost.odds}`); s.boostDay = tday; }
   });
 
   await db('fx_sync_save', { p_state: { ...s, paid, log: log.join(' | '), lastOk: log.some(l => / error:/.test(l)) ? st.lastOk || 0 : now } });
