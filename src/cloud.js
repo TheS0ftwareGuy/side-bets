@@ -1,5 +1,5 @@
 // ---------- website backend: Supabase auth, data, realtime, photos ----------
-const DOCS = ['markets', 'trades', 'comments', 'ious', 'seals', 'reveals', 'loans', 'rl_cards', 'rl_tourneys', 'rl_picks', 'rl_reports', 'stakes', 'fx_games', 'fx_bets'];
+const DOCS = ['markets', 'trades', 'comments', 'ious', 'seals', 'reveals', 'loans', 'rl_cards', 'rl_tourneys', 'rl_picks', 'rl_reports', 'stakes', 'fx_games', 'fx_bets', 'sv_runs', 'sv_picks', 'fx_preds'];
 const SITE = location.origin + location.pathname;
 const CONFIGURED = /^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(SUPA_URL) && SUPA_KEY.length > 20;
 const AV_PREFIX = CONFIGURED ? SUPA_URL + '/storage/v1/object/public/avatars/' : '\u0000';
@@ -128,7 +128,7 @@ async function fetchAll() {
         const q = supa.from(t).select(t === 'markets' ? 'id,data,comment_count' : 'id,data').eq('group_id', g);
         return t === 'comments' ? q.order('created_at', { ascending: false }) : q.order('id');
       }, t === 'comments' ? 2000 : 1e6);
-      return t.startsWith('fx_') ? p.catch(() => []) : p; // Matchday tables missing or down shouldn't stop the rest loading
+      return t.startsWith('fx_') || t.startsWith('sv_') ? p.catch(() => []) : p; // Matchday tables missing or down shouldn't stop the rest loading
     }),
     supa.from('forecasts').select('market_id,data').eq('group_id', g).eq('user_id', S.uid)
   ]);
@@ -146,6 +146,7 @@ async function fetchAll() {
   });
   const my = {}; for (const r of (fc.data || [])) my[r.market_id] = r.data;
   S.myFc = my; bump('myFc');
+  svFetchAt = now();
   await fxFetch().catch(() => { /* games load again on the next refresh */ });
   if (seq !== fetchSeq) return false;
   const me = players[S.realMe];
@@ -229,7 +230,18 @@ function onRow(t, p) {
   }
   schedule();
 }
+// live reactions ride a broadcast channel: nothing is saved, it just floats across everyone's screen
+let fxRxChan = null;
+function fxRxLeave() { if (fxRxChan && supa) { try { supa.removeChannel(fxRxChan); } catch (e) { /* closed already */ } } fxRxChan = null; }
+function fxRxJoin() {
+  fxRxLeave(); if (!supa || !S.group) return;
+  const ch = supa.channel('fxr:' + S.group, { config: { broadcast: { self: false } } });
+  ch.on('broadcast', { event: 'r' }, ({ payload }) => fxRxGot(payload));
+  ch.subscribe(); fxRxChan = ch;
+}
+function fxRxSend(p) { if (fxRxChan) fxRxChan.send({ type: 'broadcast', event: 'r', payload: p }).catch(() => { /* a lost emoji is fine */ }); }
 function teardownGroup() {
+  fxRxLeave();
   if (S.chan && supa) { try { supa.removeChannel(S.chan); } catch (e) { /* closed already */ } }
   S.chan = null; fetchSeq++;
   for (const k of Object.keys(pend)) delete pend[k];
@@ -253,6 +265,7 @@ function subscribeGroup() {
     schedule();
   });
   S.chan = ch;
+  fxRxJoin();
 }
 let refreshing = null;
 async function refresh() {

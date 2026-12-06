@@ -62,6 +62,18 @@ const GUIDE = [
     }
   },
   {
+    id: 'matchday', title: 'Matchday: bet on real games',
+    vis: () => `<div class="gfx"><div class="gfx-sb"><span>${fxKit({ name: 'Arsenal' })}<b>Arsenal</b></span><b class="num gfx-sc">2–1</b><span><b>Chelsea</b>${fxKit({ name: 'Chelsea' })}</span></div>
+      <div class="fxbar"><i style="--w:71%;--c:#ef0107"></i><i style="--w:19%;--c:#8a94a3"></i><i style="--w:10%;--c:#034694"></i></div>
+      <div class="gfx-v">${vinnieSVG('sweaty', 54)}<span><b>Vinnie</b> is sweating. The room is winning.</span></div></div>`,
+    body: () => `<ol class="gsteps"><li><b>Every Premier League and Champions League game is on the Matchday tab.</b> Tap a price to bet a win, a draw or a loss, or bring a game to the group so everyone sees it.</li><li><b>You bet against the bank, not each other.</b> Its prices come from the bookmakers with a 5% edge. The odds you see when you bet are locked in.</li><li><b>Betting closes 5 minutes before kickoff.</b> Then watch it live on Markets: the score, the clock, and the chances moving with every goal. Send ⚽🔥😭🤡 while you watch.</li><li><b>It settles itself on the 90-minute score.</b> Extra time and penalties don't count, and a called-off game refunds everyone. Nobody puts more than a quarter of their coins on one game.</li></ol>`
+  },
+  {
+    id: 'survivor', title: 'Survivor and Vinnie',
+    vis: () => `<div class="gsv">${vinnieSVG('hyped', 70)}<div><small>Jackpot</small><b class="num">760</b><span>3 of 5 still standing</span></div></div>`,
+    body: () => `<p><b>Vinnie the Vault is the bank.</b> He's smug when he's winning, sweaty when a live game goes against him, and in tears after a bad night. Mute his pop-ups any time. He also posts one boosted price a day.</p><p><b>Survivor:</b> everyone agrees, everyone buys in for ${SV_BUY}, and each round you pick one team to win. Lose and you're out. No team twice, picks stay secret until they lock, and you get one buy-back for ${SV_BACK} if you go out early. Last one standing takes the jackpot, which also grows with the bank's 5% cut of every Matchday bet.</p><p>Before a game you can also <b>call the score</b> for bragging rights. Nail it exactly for the Nostradamus trophy.</p>`
+  },
+  {
     id: 'settle', title: 'Settling up',
     vis: () => `<div class="gvotes"><div>${gAv('You', GC.you)}<span>votes</span><b class="side-y">Yes</b><i class="ck">✓</i></div><div>${gAv('Jordan', GC.jo)}<span>votes</span><b class="side-y">Yes</b><i class="ck">✓</i></div><div class="gstamp">Settled: Yes</div></div>`,
     body: () => `<p>After the settle date (or earlier, if it's already happened), everyone in the bet votes <b>Yes</b>, <b>No</b> or <b>Void</b>.</p><ul><li><b>Votes match:</b> it settles and coins move straight away.</li><li><b>Votes don't match:</b> it's <b>Disputed</b>. Talk it out in the chat and change your vote.</li><li><b>Void:</b> it couldn't be decided, so everyone gets their coins back.</li></ul>`

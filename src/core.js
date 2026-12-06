@@ -43,8 +43,8 @@ function merge(a, b) {
 }
 
 // ---------- state ----------
-const S = { me: null, realMe: null, as: null, booting: true, loaded: false, live: false, ready: false, slow: false, readOnly: false, players: {}, markets: {}, trades: {}, comments: {}, ious: {}, seals: {}, reveals: {}, loans: {}, rl_cards: {}, rl_tourneys: {}, rl_picks: {}, rl_reports: {}, stakes: {}, fx_games: {}, fx_bets: {}, fx_matches: {}, myFc: {} };
-const COLS = ['players', 'markets', 'trades', 'comments', 'ious', 'seals', 'reveals', 'loans', 'rl_cards', 'rl_tourneys', 'rl_picks', 'rl_reports', 'stakes', 'fx_games', 'fx_bets'];
+const S = { me: null, realMe: null, as: null, booting: true, loaded: false, live: false, ready: false, slow: false, readOnly: false, players: {}, markets: {}, trades: {}, comments: {}, ious: {}, seals: {}, reveals: {}, loans: {}, rl_cards: {}, rl_tourneys: {}, rl_picks: {}, rl_reports: {}, stakes: {}, fx_games: {}, fx_bets: {}, fx_matches: {}, sv_runs: {}, sv_picks: {}, fx_preds: {}, myFc: {} };
+const COLS = ['players', 'markets', 'trades', 'comments', 'ious', 'seals', 'reveals', 'loans', 'rl_cards', 'rl_tourneys', 'rl_picks', 'rl_reports', 'stakes', 'fx_games', 'fx_bets', 'sv_runs', 'sv_picks', 'fx_preds'];
 // coin economy
 const WEEK = 7 * DAY, ALLOW = 100, LOAN = 500, LOAN_OWE = 550, BROKE = 50;
 const MON0 = Date.UTC(1970, 0, 5, 5); // a Monday, 05:00 UTC = midnight in Toronto (EST)
@@ -277,19 +277,21 @@ function stats(u) {
   for (const l of Object.values(S.loans)) if (l && l.uid === u && l.amount > 0) ev.push({ t: l.at, d: l.amount, kind: 'loan', owe: l.owe || l.amount });
   const rs = rlState();
   for (const e of rs.ev[u] || []) ev.push({ ...e, m: { title: e.label } });
+  ev.push(...svWallet(u));
   inPlay += rs.held[u] || 0;
   ev.sort((a, b) => a.t - b.t);
-  let debt = 0, repaid = 0, allowance = 0, bounty = 0, loaned = 0, rl = 0; const events = [];
+  let debt = 0, repaid = 0, allowance = 0, bounty = 0, loaned = 0, rl = 0, sv = 0; const events = [];
   for (const e of ev) {
     events.push(e);
     if (e.kind === 'allow') allowance += e.d;
     else if (e.kind === 'bounty') bounty += e.d;
     else if (e.kind === 'loan') { loaned += e.d; debt += e.owe; }
     else if (e.kind === 'rl') rl += e.d;
-    if ((e.kind === 'bet' || e.kind === 'rl' || e.kind === 'fx') && e.d > 0 && debt > 0) { const r = Math.min(debt, Math.ceil(e.d / 2)); debt -= r; repaid += r; events.push({ t: e.t + 1, d: -r, kind: 'repay', m: e.m }); }
+    else if (e.kind === 'sv') sv += e.d;
+    if ((e.kind === 'bet' || e.kind === 'rl' || e.kind === 'fx' || e.kind === 'sv') && e.d > 0 && debt > 0) { const r = Math.min(debt, Math.ceil(e.d / 2)); debt -= r; repaid += r; events.push({ t: e.t + 1, d: -r, kind: 'repay', m: e.m }); }
   }
-  const bal = START + allowance + bounty + realized + rl + loaned - repaid;
-  return (memo.st[u] = { u, realized, fx, rl, inPlay, w, l, v, open, bal, avail: bal - inPlay, allowance, bounty, loaned, repaid, debt, events, joined, seq, ts, pools });
+  const bal = START + allowance + bounty + realized + rl + sv + loaned - repaid;
+  return (memo.st[u] = { u, realized, fx, rl, sv, inPlay, w, l, v, open, bal, avail: bal - inPlay, allowance, bounty, loaned, repaid, debt, events, joined, seq, ts, pools });
 }
 function bounties(u) {
   const out = [];
@@ -374,7 +376,10 @@ const ACH = [
   ['oracle', 'Oracle', 'Best forecast score after 3+ scored calls', s => isOracle(s.u)],
   ['good', 'Good for it', 'Pay off an IOU with photo proof', s => iouList().some(i => i.debtor === s.u && i.paid && i.rec.proof)],
   ['mouth', 'Trash talker', 'Post 10 comments', s => Object.values(S.comments).filter(c => c && c.by === s.u).length >= 10],
-  ['bailout', 'Bailed out', 'Went broke and took a loan from the bank', s => s.loaned > 0]
+  ['bailout', 'Bailed out', 'Went broke and took a loan from the bank', s => s.loaned > 0],
+  ['experts', 'Beat the experts', 'Win a Matchday bet the bookies gave under 25%', s => s.seq.some(x => x.won && x.t.fx && x.t.price < 25)],
+  ['nostra', 'Nostradamus', 'Call the exact final score in the score predictor', s => fxExactHits(s.u) > 0],
+  ['standing', 'Last one standing', 'Win a Survivor jackpot', s => svRuns().some(r => r.result && r.result.kind !== 'rollover' && (r.result.winners || []).includes(s.u))]
 ];
 const unlocked = u => { const s = stats(u); return ACH.filter(a => { try { return a[3](s); } catch (e) { return false; } }).map(a => a[0]); };
 
@@ -398,6 +403,7 @@ function needs() {
   }
   for (const i of iouList()) if (i.debtor === me && !i.paid) out.push({ k: 'iou', i, m: i.m, at: i.at });
   out.push(...rlNeeds());
+  out.push(...svNeeds());
   return (memo.needs = out.sort((a, b) => b.at - a.at));
 }
 const needsIds = () => new Set(needs().map(n => n.m && n.m.id).filter(Boolean));

@@ -488,6 +488,63 @@
     if (d.foot) { x.font = font(600, 46); x.fillStyle = 'rgba(234,242,255,0.65)'; x.textAlign = 'center'; x.fillText(fit(x, d.foot, W - 200), W / 2, H - 70); }
     return cv;
   };
+  // Update 3: the Matchday recap, a 1080x1920 story with Vinnie hosting
+  const kitPath = (x, cx, top, w, h) => { const l = cx - w / 2; x.beginPath(); x.moveTo(cx, top); x.bezierCurveTo(cx + w * 0.17, top + h * 0.09, cx + w * 0.33, top + h * 0.09, l + w, top + h * 0.06); x.lineTo(l + w, top + h * 0.5); x.bezierCurveTo(l + w, top + h * 0.77, cx + w * 0.23, top + h * 0.92, cx, top + h); x.bezierCurveTo(cx - w * 0.23, top + h * 0.92, l, top + h * 0.77, l, top + h * 0.5); x.lineTo(l, top + h * 0.06); x.bezierCurveTo(cx - w * 0.33, top + h * 0.09, cx - w * 0.17, top + h * 0.09, cx, top); x.closePath(); };
+  const loadImg = src => new Promise(res => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = src; });
+  SB.fxStory = async d => {
+    const W = 1080, H = 1920, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    const x = cv.getContext('2d');
+    const g = x.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#03170f'); g.addColorStop(0.5, '#073b28'); g.addColorStop(1, '#021a11');
+    x.fillStyle = g; x.fillRect(0, 0, W, H);
+    for (let i = 0; i < W; i += 180) { x.fillStyle = 'rgba(255,255,255,0.025)'; x.fillRect(i, 0, 90, H); }
+    const glow = (cx, cy, rad, col) => { const rg = x.createRadialGradient(cx, cy, 0, cx, cy, rad); rg.addColorStop(0, col); rg.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = rg; x.fillRect(0, 0, W, H); };
+    const hexA = (c, a) => { const m = /^#?([0-9a-f]{6})$/i.exec(c || ''); if (!m) return `rgba(25,211,143,${a})`; const n = parseInt(m[1], 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; };
+    glow(80, 560, 640, hexA(d.home.c, 0.42)); glow(1000, 560, 640, hexA(d.away.c, 0.42)); glow(540, 1900, 700, 'rgba(255,196,61,0.18)');
+    x.strokeStyle = 'rgba(255,255,255,0.06)'; x.lineWidth = 4; x.beginPath(); x.arc(W / 2, 600, 230, 0, Math.PI * 2); x.stroke(); x.beginPath(); x.moveTo(0, 600); x.lineTo(W, 600); x.stroke();
+    // brand and kicker
+    x.textBaseline = 'middle'; x.font = font(800, 54);
+    const wS = x.measureText('Side ').width, wB = x.measureText('Bets').width, bx = (W - (84 + wS + wB)) / 2, by = 236;
+    x.fillStyle = '#19d38f'; x.beginPath(); x.arc(bx + 24, by, 22, 0, Math.PI * 2); x.fill();
+    x.fillStyle = '#ff4d7e'; x.globalAlpha = 0.92; x.beginPath(); x.arc(bx + 54, by, 22, 0, Math.PI * 2); x.fill(); x.globalAlpha = 1;
+    x.textAlign = 'left'; x.fillStyle = '#fff'; x.fillText('Side ', bx + 92, by + 2);
+    const bg2 = x.createLinearGradient(bx + 92 + wS, 0, bx + 92 + wS + wB, 0); bg2.addColorStop(0, '#5ff0b0'); bg2.addColorStop(1, '#ffd66b'); x.fillStyle = bg2; x.fillText('Bets', bx + 92 + wS, by + 2);
+    x.textAlign = 'center'; x.font = font(800, 34); x.fillStyle = '#ffd66b'; x.fillText('MATCHDAY RECAP', W / 2, 304);
+    x.font = font(600, 30); x.fillStyle = 'rgba(234,242,255,0.7)'; x.fillText(fit(x, d.sub || '', W - 160), W / 2, 352);
+    // the scoreboard
+    rr(x, 60, 392, W - 120, 420, 48); x.fillStyle = 'rgba(0,0,0,0.34)'; x.fill(); x.strokeStyle = 'rgba(255,255,255,0.12)'; x.lineWidth = 3; x.stroke();
+    const kit = (cx, t) => { x.save(); kitPath(x, cx, 440, 170, 192); x.clip(); x.fillStyle = t.c; x.fillRect(cx - 90, 430, 180, 210); x.fillStyle = t.c2; x.fillRect(cx - 90, 440 + 192 * 0.66, 180, 192 * 0.12); x.restore();
+      x.font = font(900, 44); x.fillStyle = '#fff'; x.shadowColor = 'rgba(0,0,0,0.6)'; x.shadowBlur = 8; x.fillText(t.code, cx, 520); x.shadowBlur = 0;
+      x.font = font(800, 40); x.fillText(fit(x, t.name, 300), cx, 700); };
+    kit(220, d.home); kit(W - 220, d.away);
+    x.font = font(900, 190); x.fillStyle = '#fff'; x.fillText(`${d.score[0]}–${d.score[1]}`, W / 2, 560);
+    rr(x, W / 2 - 120, 650, 240, 64, 32); x.fillStyle = '#fff'; x.fill(); x.font = font(900, 32); x.fillStyle = '#04261a'; x.fillText(d.status || 'FULL TIME', W / 2, 683);
+    x.font = font(700, 30); x.fillStyle = 'rgba(255,255,255,0.75)'; x.fillText(fit(x, d.result || '', W - 200), W / 2, 768);
+    // Vinnie and what he has to say
+    const vin = d.vinnie ? await loadImg('data:image/svg+xml;charset=utf-8,' + encodeURIComponent(d.vinnie)) : null;
+    if (vin) x.drawImage(vin, 70, 846, 250, 271);
+    rr(x, 350, 860, W - 410, 220, 40); x.fillStyle = '#fff'; x.fill();
+    x.beginPath(); x.moveTo(352, 990); x.lineTo(310, 1030); x.lineTo(380, 1010); x.closePath(); x.fill();
+    x.textAlign = 'left'; x.fillStyle = '#04261a'; x.font = font(900, 30); x.fillText('VINNIE · ' + String(d.mood || '').toUpperCase(), 392, 912);
+    x.font = font(700, 36); const words = String(d.quote || '').split(' '); let line = '', ly = 966;
+    for (const wd of words) { const t = line ? line + ' ' + wd : wd; if (x.measureText(t).width > W - 500 && line) { x.fillText(line, 392, ly); ly += 46; line = wd; if (ly > 1060) break; } else line = t; }
+    if (ly <= 1060) x.fillText(line, 392, ly);
+    // who won and lost
+    const rows = (d.rows || []).slice(0, 5); let y = 1130;
+    for (const r of rows) {
+      rr(x, 60, y, W - 120, 86, 30); x.fillStyle = r.hit ? 'rgba(25,211,143,0.16)' : 'rgba(255,255,255,0.06)'; x.fill();
+      x.fillStyle = r.color || '#3d6bff'; x.beginPath(); x.arc(118, y + 43, 30, 0, Math.PI * 2); x.fill();
+      x.fillStyle = '#fff'; x.textAlign = 'center'; x.font = font(800, 28); x.fillText(r.initials || '?', 118, y + 45);
+      x.textAlign = 'left'; x.font = font(800, 36); x.fillText(fit(x, r.name || '', 330), 170, y + 45);
+      x.font = font(700, 30); x.fillStyle = 'rgba(234,242,255,0.7)'; x.fillText(fit(x, r.pick || '', 280), 520, y + 45);
+      x.textAlign = 'right'; x.font = font(900, 40); x.fillStyle = r.hit ? '#5ff0b0' : r.hit === false ? '#ff7b9c' : '#fff'; x.fillText(r.tag || '', W - 96, y + 45);
+      y += 100;
+    }
+    x.textAlign = 'center';
+    if (d.hero) { x.font = font(900, 44); x.fillStyle = '#ffd66b'; x.shadowColor = 'rgba(255,196,61,0.45)'; x.shadowBlur = 24; x.fillText(fit(x, d.hero, W - 140), W / 2, Math.max(y + 40, 1560)); x.shadowBlur = 0; }
+    x.font = font(800, 46); x.fillStyle = '#fff'; x.fillText(fit(x, d.cta || 'Bet the next one with us.', W - 140), W / 2, 1660);
+    x.font = font(600, 30); x.fillStyle = 'rgba(234,242,255,0.72)'; x.fillText(fit(x, d.url || '', W - 160), W / 2, 1712);
+    return new Promise((res, rej) => cv.toBlob(b => (b ? res(b) : rej(new Error('Could not render the recap'))), 'image/png'));
+  };
   SB.story = async (d, o = {}) => {
     const slip = o.card || await SB.slip(d, 2, true, false);
     const W = 1080, H = 1920, cv = document.createElement('canvas'); cv.width = W; cv.height = H;

@@ -288,7 +288,7 @@ function poolWatch() {
   const ups = mlist().filter(m => isPool(m) && canSee(m) && result(m) && (poolNet(m) || {}).upset && !(poolNet(m) || {}).refund);
   if (!seen) { ls.set(key, ups.filter(m => now() - settledAt(m) > 12 * 3600000).map(m => m.id)); return; }
   const fresh = ups.filter(m => !seen.includes(m.id) && now() - settledAt(m) < 3 * DAY);
-  if (fresh.length && prefsReady() && guideSeen() && prefSeen('news:u21') && !document.querySelector('.scrim') && !document.querySelector('.news')) { ls.set(key, [...seen, fresh[0].id].slice(-200)); upsetPop(fresh[0]); }
+  if (fresh.length && prefsReady() && guideSeen() && prefSeen('news:u21') && prefSeen('news:u3') && !document.querySelector('.scrim') && !document.querySelector('.news')) { ls.set(key, [...seen, fresh[0].id].slice(-200)); upsetPop(fresh[0]); }
 }
 function upsetPop(m) {
   const pn = poolNet(m), mine = pool(m).by[S.me], won = mine && mine.side === pn.r;
@@ -394,8 +394,7 @@ function poolNews() {
     <ul class="news-list"><li>Winners split the losing side's coins</li><li>🐺 Win against the crowd for a new trophy</li><li>1v1s can go global too, if you both agree</li></ul>
     ${missedU2 ? `<p class="news-also">Also new: <b>Rocket League jackpots</b> in New market. <button type="button" class="lnk" data-n="rl">How they work</button></p>` : ''}
     <div class="news-acts"><button type="button" class="btn pri sm" data-n="more">See how it works</button><button type="button" class="btn sm ghost" data-n="ok">Got it</button></div>
-    <button type="button" class="news-peek" data-n="peek" aria-expanded="false"><span>🤫</span> Still coming: Update 3</button>
-    <div class="peek" hidden><div class="peek-ball" aria-hidden="true">⚽</div><b>Update 3 (Champions League) is still in the tunnel, lacing its boots.</b><p>The gaffer says it's "one more training session away". Group-stage picks, knockout chaos, and receipts for every underdog you called. Coming soon™, probably after extra time.</p></div>`;
+`;
   document.body.appendChild(n);
   requestAnimationFrame(() => n.classList.add('in'));
   // the little bar tugs back and forth while the popup is open

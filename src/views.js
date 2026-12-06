@@ -101,6 +101,9 @@ function chgHTML(m, oid) {
   return `<div class="cchg ${d > 0 ? 'up' : 'dn'}">${d > 0 ? '▲' : '▼'} ${Math.abs(d)} since last move</div>`;
 }
 const GLYPH = {
+  experts: '<path d="M9 18.5h6M10 21h4M12 3.2a5.6 5.6 0 0 0-3.4 10c.9.7 1.4 1.6 1.4 2.6h4c0-1 .5-1.9 1.4-2.6A5.6 5.6 0 0 0 12 3.2z" stroke-width="2" stroke-linejoin="round"/>',
+  nostra: '<circle cx="12" cy="10.5" r="6.2" stroke-width="2"/><path d="M7.5 20h9M9 17.6l-1 2.4M15 17.6l1 2.4" stroke-width="2" stroke-linecap="round"/><path d="M9.6 8.2a3 3 0 0 1 2.6-1.6" stroke-width="1.8" stroke-linecap="round"/>',
+  standing: '<path d="M8 4h8v5a4 4 0 0 1-8 0zM8 6H5.5a2.5 2.5 0 0 0 2.6 3.6M16 6h2.5a2.5 2.5 0 0 1-2.6 3.6M12 13v3.5M8.5 20h7l-1-3.5h-5z" stroke-width="2" stroke-linejoin="round"/>',
   shook: '<path d="M7 12.5l3.2 3.2L17 9" stroke-width="2.6"/>',
   first: '<path d="M10 8.5l2.5-1.5V17M9.5 17h6" stroke-width="2.4"/>',
   heater: '<path d="M12 5.5c1 3 4.2 4.6 4.2 8.2a4.2 4.2 0 0 1-8.4 0c0-2 1-3.2 2-4.2 0 2 1 3 2 3 0-3-1-4 .2-7z" fill="#fff" stroke="none"/>',
@@ -623,7 +626,7 @@ function guard() {
 
 // ---------- nav, ticker ----------
 function renderNav() {
-  for (const a of $$('[data-tab]')) { if (a.dataset.tab === (route.v === 'market' || route.v === 'rl' ? 'markets' : route.v === 'fx' ? 'footy' : route.v)) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); }
+  for (const a of $$('[data-tab]')) { if (a.dataset.tab === (route.v === 'market' || route.v === 'rl' ? 'markets' : route.v === 'fx' || route.v === 'sv' ? 'footy' : route.v)) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); }
   const n = needs().length;
   const bn = $('#bellN'); if (bn.textContent !== (n ? String(n) : '')) bn.textContent = n ? String(n) : '';
   const me = S.me && P(S.me);
@@ -746,6 +749,7 @@ function boardHTML() {
 }
 function inboxRow(n) {
   if (n.k.startsWith('rl')) return rlInboxRow(n);
+  if (n.k.startsWith('sv')) return svInboxRow(n);
   if (n.k === 'poolnew') return poolInboxRow(n);
   const m = n.m, me = S.me;
   let what = '', acts = '';
@@ -1206,9 +1210,9 @@ function renderLedger(v) {
     const sig = hash(JSON.stringify(series));
     if ($('#lfig').dataset.sig !== sig) { $('#lfig').dataset.sig = sig; ledChart.set({ series, markers: [], range: 'all', endT: now(), mode: 'auto', fmt: v => fmtC(v), animate: true }); }
   }
-  const KIND = { allow: 'Weekly allowance', bounty: 'Forecast bounty', bet: 'Bet', fx: 'Matchday', rl: 'Rocket League', loan: 'Bailout from the bank', repay: 'Paid back the bank' };
+  const KIND = { allow: 'Weekly allowance', bounty: 'Forecast bounty', bet: 'Bet', fx: 'Matchday', sv: 'Survivor', rl: 'Rocket League', loan: 'Bailout from the bank', repay: 'Paid back the bank' };
   const evRow = e => `<div class="vote"><span>${KIND[e.kind]}${e.m ? ` <span class="muted">· ${esc(e.m.title.length > 34 ? e.m.title.slice(0, 32) + '…' : e.m.title)}</span>` : ''}<div class="note">${dayStr(e.t)}${e.kind === 'bounty' ? ' · score ' + e.s.toFixed(1) : ''}</div></span><b class="num ${e.d > 0 ? 'up' : e.d < 0 ? 'dn' : ''}">${sgn(e.d)}</b></div>`;
-  const brk = [['Starting coins', START], ['Weekly allowances', s.allowance], ['Forecast bounties', s.bounty], ['Bet profit', s.realized - s.fx], ...(s.fx ? [['Matchday', s.fx]] : []), ...(s.rl ? [['Rocket League', s.rl]] : []), ['Bailouts', s.loaned], ['Paid back to the bank', -s.repaid]];
+  const brk = [['Starting coins', START], ['Weekly allowances', s.allowance], ['Forecast bounties', s.bounty], ['Bet profit', s.realized - s.fx], ...(s.fx ? [['Matchday', s.fx]] : []), ...(s.sv ? [['Survivor', s.sv]] : []), ...(s.rl ? [['Rocket League', s.rl]] : []), ['Bailouts', s.loaned], ['Paid back to the bank', -s.repaid]];
   const mine = VP === S.me;
   region($('#lWal'), JSON.stringify([VP, s.events.map(e => [e.t, e.d, e.kind]), s.bal, s.avail, s.debt, mine && canBail(S.me), S.readOnly]), `<div class="box"><h3>Where the coins came from</h3><div class="votes">${brk.map(([k, v]) => `<div class="vote"><span>${k}</span><b class="num ${k !== 'Starting coins' && v > 0 ? 'up' : v < 0 ? 'dn' : ''}">${k === 'Starting coins' ? fmtC(v) : sgn(v)}</b></div>`).join('')}<div class="vote" style="border-top:1px solid var(--line);padding-top:8px"><span><b>Balance</b></span><b class="num">${fmtC(s.bal)}</b></div><div class="vote"><span>Locked in open bets</span><b class="num">${fmtC(s.inPlay)}</b></div><div class="vote"><span><b>Free to bet</b></span><b class="num ${s.avail < BROKE ? 'dn' : ''}">${fmtC(Math.max(0, s.avail))}</b></div></div><p class="note" style="margin:12px 0 0">Forecast bounties pay 2 coins per point a sealed forecast scores above 75, if it was sealed at least a day before anyone called the result.</p></div>
     <div class="box"><h3>Next allowance</h3><div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap"><b class="num up" style="font-size:30px;letter-spacing:-.03em">+${ALLOW}</b><span class="muted">in <span class="cd num" data-until="${nextAllowance()}">${until(nextAllowance())}</span> · every Monday</span></div>
@@ -1434,7 +1438,7 @@ document.addEventListener('pointerdown', e => {
 
 // ---------- router & render ----------
 let route = { v: 'markets' }, mounted = null, rq = 0;
-function parseHash() { const h = location.hash.slice(1); if (h.startsWith('m-')) return { v: 'market', id: h.slice(2) }; if (h.startsWith('rl-')) return { v: 'rl', id: h.slice(3) }; if (h.startsWith('join-')) return { v: 'join', token: h.slice(5).replace(/[^a-f0-9]/gi, '').slice(0, 64) }; if (h.startsWith('fx-')) return { v: 'fx', id: h.slice(3) }; if (h === 'ledger' || h === 'trophies' || h === 'duels' || h === 'group' || h === 'footy') return { v: h }; return { v: 'markets' }; }
+function parseHash() { const h = location.hash.slice(1); if (h.startsWith('m-')) return { v: 'market', id: h.slice(2) }; if (h.startsWith('rl-')) return { v: 'rl', id: h.slice(3) }; if (h.startsWith('join-')) return { v: 'join', token: h.slice(5).replace(/[^a-f0-9]/gi, '').slice(0, 64) }; if (h.startsWith('fx-')) return { v: 'fx', id: h.slice(3) }; if (h.startsWith('sv-')) return { v: 'sv', id: h.slice(3) }; if (h === 'ledger' || h === 'trophies' || h === 'duels' || h === 'group' || h === 'footy') return { v: h }; return { v: 'markets' }; }
 function schedule() { memo = {}; if (!rq) rq = requestAnimationFrame(() => { rq = 0; render(); }); }
 let tapeSig = '';
 function render() {
@@ -1452,10 +1456,12 @@ function render() {
     else if (route.v === 'trophies') renderTrophies(v);
     else if (route.v === 'footy') renderFooty(v);
     else if (route.v === 'fx') renderFx(v);
+    else if (route.v === 'sv') renderSv(v);
     else renderHome(v);
     poolBarsGo(v);
     rlTick(); popups();
     celebrate(); poolWatch();
+    if (S.ready && !S.gate) { svPersist(); if (svRuns().some(r => r.status === 'active' && svState(r).needFetch) || route.v === 'sv') svRefetch(); }
   } catch (e) { console.error(e); }
 }
 window.addEventListener('hashchange', async () => {

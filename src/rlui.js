@@ -458,6 +458,7 @@ function popups() {
   if (now() - popTry < 1500) return;
   popTry = now();
   if (!guideSeen()) setTimeout(() => { if (!document.querySelector('.scrim') && !guideSeen()) openGuide(0); }, 700);
+  else if (!prefSeen('news:u3')) setTimeout(() => { if (!document.querySelector('.scrim') && !document.querySelector('.news') && !prefSeen('news:u3')) fxNews(); }, 900);
   else if (!prefSeen('news:u21')) setTimeout(() => { if (!document.querySelector('.scrim') && !document.querySelector('.news') && !prefSeen('news:u21')) poolNews(); }, 900);
   else if (!prefSeen('news:u2')) setTimeout(() => { if (!document.querySelector('.scrim') && !document.querySelector('.news') && !prefSeen('news:u2')) rlNews(); }, 900);
 }

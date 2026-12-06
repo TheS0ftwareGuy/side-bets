@@ -81,6 +81,9 @@ function renderFooty(v) {
   if (mounted !== 'footy') {
     mounted = 'footy';
     v.innerHTML = `<div class="wrap fxpage"><section class="fxhero" id="fxHero"></section>
+      <section class="vcard" id="vCard"></section>
+      <section class="svsec" id="svSec"></section>
+      <section class="fxrecs" id="fxRecs"></section>
       <section class="fxvsec" id="fxLive2" hidden></section>
       <div class="fxtools"><div class="kseg fxseg" id="fxLg" role="group" aria-label="League"></div><div class="kseg fxseg" id="fxShow" role="group" aria-label="Which games"></div></div>
       <div id="fxDays"></div></div>`;
@@ -90,6 +93,14 @@ function renderFooty(v) {
       <div class="fxh-b"><button type="button" class="btn sm" data-act="fx-how">How Matchday works</button></div></div>
     <div class="fxh-s"><div><small>Your record</small><b class="num">${s.w}–${s.l}</b></div><div><small>In play</small><b class="num">${fmtC(s.held)}</b></div><div><small>On the board</small><b class="num">${board.length}</b></div></div>
     <span class="fxh-pitch" aria-hidden="true"><i></i><i></i><i></i></span>`);
+  region($('#vCard'), JSON.stringify([vMood(), vMonth(), (vBoost() || {}).id, (vBoost() || {}).boost, vMuted(), Math.floor(now() / 600000), S.vx.players, fxMyPick((vBoost() || {}).id)]), vCardHTML());
+  region($('#svSec'), JSON.stringify([S.vx.sv_runs, S.vx.sv_picks, S.vx.fx_matches, S.vx.players, S.vx.fx_bets, Math.floor(now() / 60000)]), svSectionHTML());
+  region($('#fxRecs'), JSON.stringify([S.vx.fx_bets, S.vx.fx_matches, S.vx.players]), (() => {
+    const all = Object.values(fxTeamRecords()).sort((a, b) => b.n - a.n || b.net - a.net).slice(0, 6); if (!all.length) return '';
+    const mine = Object.values(fxTeamRecords(S.me)).sort((a, b) => b.net - a.net), best = mine[0], worst = mine.length > 1 ? mine[mine.length - 1] : null;
+    return `<div class="sech"><h2>Team records</h2><span class="muted">How the group does backing each team</span></div><div class="fxrgrid">${all.map(r => `<div class="fxrc" style="--c:${r.team.c}">${fxKit({ name: r.team.full })}<b>${esc(r.team.name)}</b><span class="num">${r.w}–${r.l}</span><i class="num ${r.net >= 0 ? 'up' : 'dn'}">${sgn(r.net)}</i></div>`).join('')}</div>`
+      + (best ? `<p class="fxfine">Your best team: <b>${esc(best.team.name)}</b> (${best.w}–${best.l}, ${sgn(best.net)})${worst && worst.net < 0 ? ` · your curse: <b>${esc(worst.team.name)}</b> (${sgn(worst.net)})` : ''}</p>` : '');
+  })());
   const lh = fxBannerHTML(), lv = $('#fxLive2'); lv.hidden = !lh; region(lv, fxBannerSig(), lh);
   const cnt = k => fxList().filter(m => (k === 'all' || m.league === k) && (fxInGroup(m.id) || (m.kickoff > now() - 3 * DAY && m.kickoff < now() + 10 * DAY))).length;
   region($('#fxLg'), JSON.stringify([FXV.lg, S.vx.fx_matches]), [['all', 'All games'], ['PL', 'Premier League'], ['CL', 'Champions League']].map(([k, l]) => `<button type="button" class="fxs-${k}" data-act="fx-lg" data-v="${k}" aria-pressed="${FXV.lg === k}">${l}<b class="num">${cnt(k)}</b></button>`).join(''));
@@ -120,10 +131,20 @@ function renderFx(v) {
   if (mounted !== 'fx:' + m.id) {
     mounted = 'fx:' + m.id;
     v.innerHTML = `<div class="wrap fxpage"><a class="back" href="#footy">← Matchday</a><section id="fxSb"></section>
-      <div class="dgrid"><div class="dmain"><section class="sec fxbox" id="fxOd"></section><section class="sec fxbox" id="fxWhoB"></section><section class="sec fxbox" id="fxEv"></section></div>
-      <aside class="dside"><section class="sec fxbox" id="fxMy"></section><section class="sec fxbox fxrules" id="fxRules"></section></aside></div></div>`;
+      <div class="fxrxrow" id="fxRx"></div><div class="fxrecap" id="fxRecap"></div>
+      <div class="dgrid"><div class="dmain"><section class="sec fxbox" id="fxOd"></section><section class="sec fxbox" id="fxWhoB"></section>
+        <section class="sec fxbox"><div class="sech"><h2>Match thread</h2><span class="muted">Goals and red cards drop in by themselves</span></div><div class="thread fxthread" id="fxThread"></div>
+          <form class="compose" id="fxCompose"><input class="inp" id="fxIn" maxlength="600" placeholder="Say something…" aria-label="Message" autocomplete="off"><button class="btn pri" type="submit">Send</button></form></section>
+        <section class="sec fxbox" id="fxEv"></section></div>
+      <aside class="dside"><section class="sec fxbox" id="fxMy"></section><section class="sec fxbox" id="fxPred"></section><section class="sec fxbox" id="fxRec"></section><section class="sec fxbox fxrules" id="fxRules"></section></aside></div></div>`;
+  }
+  if (!$('#fxCompose').dataset.on) {
+    $('#fxCompose').dataset.on = '1';
+    $('#fxCompose').onsubmit = async e => { e.preventDefault(); const inp = $('#fxIn'), t = inp.value.trim(); if (!t || !guard()) return; inp.value = ''; try { await act.fxSay(fxM(route.id), t); } catch (err) { inp.value = t; } };
   }
   const st = fxState(m), live = fxLive(m), [sh, sa] = fxScore(m), res = fxResult(m), inG = fxInGroup(m.id), ck = fxClock(m);
+  region($('#fxRx'), JSON.stringify([st, m.id]), st === 'live' ? `<span class="muted">React live</span>${fxRxBar(m)}` : '');
+  region($('#fxThread'), JSON.stringify([S.vx.comments, S.vx.fx_bets, S.vx.players, m.events, m.status, m.score, S.vx.fx_preds]), fxThreadHTML(m));
   const lg = FX_LG[m.league] || { name: m.league };
   region($('#fxSb'), JSON.stringify([m.status, m.score, ck.label, m.void, inG, fxFlashOn(m), live && ['h', 'd', 'a'].map(p => fxPct(live[p]))]), `<div class="fxsb st-${st}${fxFlashOn(m) ? ' goal' : ''}" style="--h:${fxTeam(m.home).c};--a:${fxTeam(m.away).c}">
       <div class="fxsb-top">${fxLgChip(m)}<span>${esc(lg.name)}${m.round ? ' · ' + esc(String(m.round).replace(/^Regular Season - /, 'Matchweek ').replace(/^League Stage - /, 'Matchday ')) : ''}</span>${fxPill(m)}</div>
@@ -136,7 +157,9 @@ function renderFx(v) {
   const mine = fxMineSum(m), room = fxRoom(m);
   const odHead = st === 'open' ? `<div class="sech"><h2>Bet against the bank</h2><span class="muted">Closes ${esc(fxTime(m.kickoff - FX_CLOSE))} · in ${esc(fxIn(m.kickoff - FX_CLOSE - now()))}</span></div>`
     : `<div class="sech"><h2>The bank's prices</h2><span class="muted">${st === 'void' ? 'Called off: every bet is refunded' : 'Betting closed 5 minutes before kickoff'}</span></div>`;
-  region($('#fxOd'), JSON.stringify([st, m.odds, m.boost, fxMyPick(m.id), inG, S.readOnly, Math.floor(now() / 60000)]), odHead + (fxOdds(m) ? `<div class="fxodds">${['h', 'd', 'a'].map(p => fxOddsBtn(m, p, { long: true })).join('')}</div>` : `<p class="muted" style="margin:0">The bank posts odds a day or two before kickoff. Check back soon.</p>`)
+  const vm = fxBetsOf(m.id).length ? vGameMood(m) : null;
+  const vRow = vm ? `<p class="fxod-v">${vinnieSVG(vm, 34)}<span>Vinnie is <b style="color:${V_MOODS[vm].c}">${esc(V_MOODS[vm].label.toLowerCase())}</b> about this one${vm === 'sweaty' ? ': the room is winning' : vm === 'hyped' ? ': the room is losing' : ''}.</span></p>` : '';
+  region($('#fxOd'), JSON.stringify([st, m.odds, m.boost, fxMyPick(m.id), inG, S.readOnly, Math.floor(now() / 60000), vm]), odHead + vRow + (fxOdds(m) ? `<div class="fxodds">${['h', 'd', 'a'].map(p => fxOddsBtn(m, p, { long: true })).join('')}</div>` : `<p class="muted" style="margin:0">The bank posts odds a day or two before kickoff. Check back soon.</p>`)
     + (st === 'open' ? `<p class="fxfine">Odds lock when you bet. ${mine ? `You're on <b>${esc(fxLabel(m, mine.pick))}</b>, so you can add to it but not switch. ` : ''}${room >= FX_MIN ? `You can put up to <b class="num">${fmtC(room)}</b> more on this game.` : "You're at your limit for this game."}</p>` : '')
     + (!inG && (st === 'open' || st === 'closed') && !S.readOnly ? `<button type="button" class="btn fxbring big" data-act="fx-bring" data-fx="${esc(m.id)}">${BALL(16)}Bring it to the group</button>` : ''));
   // who's on what
@@ -154,7 +177,73 @@ function renderFx(v) {
       <div class="fxmine-g"><div><small>Stake</small><b class="num">${fmtC(mine.amount)}</b></div><div><small>Odds</small><b class="num">${mine.odds.toFixed(2)}</b></div><div><small>${res ? 'Result' : 'Pays'}</small><b class="num ${res && res !== 'void' ? (res === mine.pick ? 'up' : 'dn') : ''}">${res === 'void' ? 'Refunded' : res ? (res === mine.pick ? '+' + fmtC(mine.back - mine.amount) : '−' + fmtC(mine.amount)) : fmtC(mine.back)}</b></div></div>
       ${!res && myLive != null ? `<div class="fxmine-l"><small>${st === 'live' ? 'Chance right now' : "Bank's chance"}</small><div class="fxmeter"><i style="--w:${fxPct(myLive)}%"></i></div><b class="num">${fxPct(myLive)}%</b></div>` : ''}</div>`
     : `<div class="sech"><h2>Your bet</h2></div><p class="muted" style="margin:0">${st === 'open' ? 'You haven\'t bet on this one. Tap a price to open the bet slip.' : 'You didn\'t bet on this one.'}</p>`);
+  // share the recap once it's over
+  region($('#fxRecap'), JSON.stringify([res, fxBetsOf(m.id).length]), res && res !== 'void' && fxBetsOf(m.id).length ? `<button type="button" class="btn fxrecap-b" data-act="fx-recap" data-fx="${esc(m.id)}">${vinnieSVG(vGameMood(m), 26)}Share the recap</button><span class="muted">A story-sized picture for Instagram</span>` : '');
+  // the score predictor
+  const myCall = fxMyPred(m.id), calls = fxPredsOf(m.id), started = now() >= m.kickoff || st === 'live' || st === 'final';
+  if (S.live && started && !fxPredFetched[m.id]) { fxPredFetched[m.id] = 1; fxPredRefetch(m.id); }
+  const f = res && res !== 'void' ? (m.ft && m.ft.h != null ? m.ft : m.score) : null;
+  region($('#fxPred'), JSON.stringify([myCall, calls.length, started, f, S.vx.players, st]), `<div class="sech"><h2>Call the score</h2><span class="muted">${started ? 'Calls are in' : 'Secret until kickoff'}</span></div>`
+    + (started ? (calls.length ? `<div class="fxcalls">${calls.map(p => { const hit = f && p.h === f.h && p.a === f.a; return `<div class="fxcall${hit ? ' hit' : ''}">${avatar(p.member, 'sm')}<span>${esc(p.member === S.me ? 'You' : pname(p.member))}</span><b class="num">${p.h}–${p.a}</b>${hit ? '<i>Nostradamus</i>' : ''}</div>`; }).join('')}</div>` : '<p class="muted" style="margin:0">Nobody called this one.</p>')
+      : `<form class="fxpredf" id="fxPredF"><span class="fxpk">${fxKit(m.home)}<input type="number" min="0" max="20" inputmode="numeric" id="fxPh" value="${myCall ? myCall.h : ''}" placeholder="0" aria-label="${esc(fxTeam(m.home).name)} goals"></span><span class="fxpd">–</span><span class="fxpk"><input type="number" min="0" max="20" inputmode="numeric" id="fxPa" value="${myCall ? myCall.a : ''}" placeholder="0" aria-label="${esc(fxTeam(m.away).name)} goals">${fxKit(m.away)}</span><button class="btn sm pri" type="submit">${myCall ? 'Update' : 'Call it'}</button></form><p class="fxfine">No coins, just bragging rights. Nail the exact score and you get the Nostradamus trophy.${calls.length > (myCall ? 1 : 0) ? ' Others have called it too.' : ''}</p>`), () => {
+      const fm = $('#fxPredF'); if (fm) fm.onsubmit = async e => { e.preventDefault(); if (!guard()) return; const h = +$('#fxPh').value, a = +$('#fxPa').value; if (!Number.isFinite(h) || !Number.isFinite(a) || $('#fxPh').value === '' || $('#fxPa').value === '') { toast('Put in a score for both sides.'); return; } try { await act.fxPredict(m, h, a); toast(`Called it: ${fxTeam(m.home).name} ${h}–${a} ${fxTeam(m.away).name}.`); } catch (err) { /* toasted */ } };
+    });
+  // team records: how the group has done backing these two
+  const recs = fxTeamRecords(), mine2 = fxTeamRecords(S.me);
+  const recRow = t => { const k = fxTeam(t).full, g = recs[k], y = mine2[k]; return `<div class="fxtr">${fxKit(t)}<b>${esc(fxTeam(t).name)}</b><span>${g ? `Group <b class="num">${g.w}–${g.l}</b> <i class="num ${g.net >= 0 ? 'up' : 'dn'}">${sgn(g.net)}</i>` : '<span class="muted">No bets yet</span>'}</span>${y ? `<small>You ${y.w}–${y.l}</small>` : ''}</div>`; };
+  region($('#fxRec'), JSON.stringify([S.vx.fx_bets, S.vx.fx_matches]), `<div class="sech"><h2>Team records</h2><span class="muted">Backing each side</span></div>${recRow(m.home)}${recRow(m.away)}`);
   region($('#fxRules'), 'rules', `<h3>How this settles</h3><ul><li>It settles on the score after 90 minutes plus stoppage time. Extra time and penalties don't count.</li><li>Nobody votes: the result comes straight from the score feed.</li><li>If the game is postponed, cancelled or abandoned, every bet is refunded.</li><li>Nobody puts more than a quarter of their coins on one game.</li></ul>`);
+}
+
+// the match thread: the group's chat, with bets, goals, red cards, half time and full time dropped in
+function fxThreadHTML(m) {
+  const items = [], ko = m.kickoff, at = (t, x) => ko + (t + (x || 0) + (t > 45 ? 15 : 0)) * 60000;
+  for (const b of fxBetsOf(m.id)) items.push({ t: b.at, sys: `<b style="color:${pcolor(b.member)}">${esc(b.member === S.me ? 'You' : pname(b.member))}</b> put <b class="num">${fmtC(b.amount)}</b> on ${esc(fxLabel(m, b.pick))} at <b class="num">${(+b.odds).toFixed(2)}</b>`, k: 'bet' });
+  const st = fxState(m);
+  if (st === 'live' || st === 'final') {
+    items.push({ t: ko, sys: `${BALL(14)} Kickoff`, k: 'ko' });
+    const calls = fxPredsOf(m.id); if (calls.length) items.push({ t: ko + 1, sys: 'Score calls: ' + calls.map(p => `<b style="color:${pcolor(p.member)}">${esc(p.member === S.me ? 'You' : pname(p.member))}</b> ${p.h}–${p.a}`).join(' · '), k: 'bet' });
+  }
+  let sh = 0, sa = 0;
+  for (const e of (m.events || []).slice().sort((a, b) => a.t + (a.x || 0) / 100 - b.t - (b.x || 0) / 100)) {
+    const team = fxTeam(e.team === 'h' ? m.home : m.away), min = e.t + (e.x ? '+' + e.x : '') + "'";
+    if (e.type === 'goal') { if (e.team === 'h') sh++; else sa++; items.push({ t: at(e.t, e.x), sys: `<span class="fxtag goal" style="--c:${team.c}">GOAL</span> <b>${esc(team.name)}</b>${e.player ? ' · ' + esc(e.player) : ''}${/own/i.test(e.detail || '') ? ' (own goal)' : /pen/i.test(e.detail || '') ? ' (pen)' : ''} · ${min} <span class="fxsc num">${sh}–${sa}</span>`, k: 'goal' }); }
+    else items.push({ t: at(e.t, e.x), sys: `<span class="fxtag red">RED</span> <b>${esc(team.name)}</b>${e.player ? ' · ' + esc(e.player) : ''} · ${min}`, k: 'red' });
+  }
+  if (['HT', '2H', 'ET', 'BT', 'P'].includes(m.status) || st === 'final') items.push({ t: ko + 47 * 60000, sys: 'Half time', k: 'ht' });
+  if (st === 'final') { const [h, a] = fxScore(m); items.push({ t: m.endAt || ko + 112 * 60000, sys: `Full time · <b>${esc(fxTeam(m.home).name)} ${h}–${a} ${esc(fxTeam(m.away).name)}</b>`, k: 'ft' }); }
+  if (st === 'void') items.push({ t: m.syncedAt || ko, sys: 'Called off · every bet is refunded', k: 'ft' });
+  for (const c of Object.values(S.comments)) if (c && c.fx === m.id) items.push({ t: c.at, c });
+  items.sort((a, b) => a.t - b.t);
+  if (!items.length) return `<p class="note" style="margin:0">Quiet in here. Call your shot before kickoff.</p>`;
+  return items.slice(-120).map(x => {
+    if (!x.c) return `<div class="fxsys k-${x.k}"><span>${x.sys}</span><time>${esc(fxTime(x.t))}</time></div>`;
+    const c = x.c, re = c.react || {};
+    const btn = e => { const n = (re[e] || []).length, on = (re[e] || []).includes(S.me); return `<button class="${n ? '' : 'add'}" data-act="react" data-cid="${esc(c.id)}" data-e="${e}" aria-pressed="${on}" aria-label="React ${e}">${e}${n ? ' <span class="num">' + n + '</span>' : ''}</button>`; };
+    return `<div class="cmt ${c.by === S.me ? 'me' : ''}">${avatar(c.by)}<div><div class="meta">${esc(pname(c.by))} · ${ago(c.at)}${c.by === S.me ? ` · <button class="btn ghost sm" style="min-height:24px;padding:0 4px;font-size:12px" data-act="delc" data-cid="${esc(c.id)}">delete</button>` : ''}</div><div class="bub">${esc(c.text)}</div><div class="reacts">${REACTS.map(btn).join('')}</div></div></div>`;
+  }).join('');
+}
+
+// ---------- the recap story ----------
+const fxPredFetched = {};
+async function fxPredRefetch(mid) {
+  try { const { data } = await supa.from('fx_preds').select('id,data').eq('group_id', S.group).eq('match_id', mid); for (const r of data || []) S.fx_preds[r.id] = { ...r.data, id: r.id }; bump('fx_preds'); schedule(); } catch (e) { /* later */ }
+}
+async function fxShareRecap(m) {
+  const res = fxResult(m); if (!res || res === 'void') return;
+  const per = {}, picks = {}; for (const b of fxBetsOf(m.id)) { per[b.member] = (per[b.member] || 0) + (fxNet(b) || 0); picks[b.member] = b; }
+  const rows = Object.keys(per).sort((a, b) => per[b] - per[a]).map(u => ({ name: u === S.me ? 'You' : pname(u), initials: initials(pname(u)), color: pcolor(u), pick: fxLabel(m, picks[u].pick) + ' @ ' + (+picks[u].odds).toFixed(2), tag: sgn(per[u]), hit: per[u] > 0 }));
+  const bank = -Object.values(per).reduce((a, b) => a + b, 0), mood = bank > 0 ? 'hyped' : bank < 0 ? 'crying' : 'smug';
+  const top = Object.entries(per).sort((a, b) => b[1] - a[1])[0], upset = fxBetsOf(m.id).find(b => b.pick === res && (b.prob || 1 / b.odds) < 0.25);
+  const [h, a] = fxScore(m), f = m.ft && m.ft.h != null ? m.ft : { h, a };
+  const quote = bank > 0 ? `Thanks for the ${fmtC(bank)} coins. Same time next week?` : bank < 0 ? `${fmtC(-bank)} gone. I'm not crying, I'm just leaking.` : 'Even money. How boring.';
+  const d = { home: fxTeam(m.home), away: fxTeam(m.away), score: [f.h, f.a], status: m.status === 'FT' ? 'FULL TIME' : m.status === 'AET' ? 'AFTER ET' : m.status === 'PEN' ? 'PENALTIES' : 'FULL TIME',
+    sub: ((FX_LG[m.league] || {}).name || '') + (m.round ? ' · ' + String(m.round).replace(/^Regular Season - /, 'Matchweek ').replace(/^League Stage - /, 'Matchday ') : ''),
+    result: (res === 'd' ? 'A draw' : fxTeam(res === 'h' ? m.home : m.away).name + ' win') + ' after 90 minutes', vinnie: vinnieSVG(mood, 250), mood: V_MOODS[mood].label, quote, rows,
+    hero: upset ? `🧠 ${upset.member === S.me ? 'You' : pname(upset.member)} beat the experts at ${(+upset.odds).toFixed(2)}` : top && top[1] > 0 ? `Biggest winner: ${top[0] === S.me ? 'You' : pname(top[0])} ${sgn(top[1])}` : `Vinnie cleaned up: +${fmtC(Math.max(0, bank))}`,
+    cta: 'Bet the next one with us.', url: SITE.replace(/^https?:\/\//, '').replace(/\/$/, '') };
+  try { const blob = await SB.fxStory(d); await downloads.save({ filename: 'matchday-' + fxTeam(m.home).code.toLowerCase() + '-' + fxTeam(m.away).code.toLowerCase() + '.png', data: blob }); toast(matchMedia('(pointer: coarse)').matches ? 'Pick Instagram, then Story.' : 'Recap saved. Send it to your phone and post it to your story.'); }
+  catch (e) { toast("Couldn't make the picture. Try again."); }
 }
 
 // ---------- the bet slip ----------
@@ -197,6 +286,7 @@ function fxSlip(m, pick) {
         const bet = await act.fxBet(m, p, a); close();
         toast(`You're on ${fxLong(m, p)}: ${fmtC(a)} at ${(+bet.odds).toFixed(2)}. It pays ${fmtC(Math.round(a * bet.odds))}.`);
         if (SB.confetti && bet.odds >= 4) SB.confetti({ n: 60 });
+        vOnBet(m, bet);
       } catch (err) { go.disabled = false; }
     };
     draw();
@@ -229,9 +319,10 @@ function fxBannerHTML() {
     const whoH = ['h', 'd', 'a'].map(p => { const us = Object.keys(who[p]); return `<span class="fxv-w${res === p ? ' won' : ''}" style="--c:${fxColor(m, p)}"><small>${esc(p === 'd' ? 'Draw' : fxTeam(p === 'h' ? m.home : m.away).code)}</small>${us.length ? `<span class="fxfaces">${fxFaces(us, 3)}</span><b class="num">${fmtC(us.reduce((x, u) => x + who[p][u], 0))}</b>` : '<span class="fxv-none">–</span>'}</span>`; }).join('');
     const me = mine ? (res ? (res === 'void' ? 'Called off: refunded' : res === mine.pick ? `You won <b class="num">+${fmtC(mine.back - mine.amount)}</b>` : `You lost <b class="num">${fmtC(mine.amount)}</b>`)
       : `You: <b class="num">${fmtC(mine.amount)}</b> on ${esc(fxLabel(m, mine.pick))} · pays <b class="num">${fmtC(mine.back)}</b>${live ? ` · <b class="num fxv-ch">${fxPct(live[mine.pick])}%</b> now` : ''}`) : 'No bet from you on this one';
-    return `<a class="fxv st-${st}${fxFlashOn(m) ? ' goal' : ''}" href="#fx-${esc(m.id)}" style="--h:${fxTeam(m.home).c};--a:${fxTeam(m.away).c}" aria-label="${esc((st === 'live' ? 'Live: ' : st === 'final' ? 'Full time: ' : 'Kicking off: ') + fxTitle(m))}">
+    const vm = vGameMood(m);
+    return `<div class="fxvw" data-fx="${esc(m.id)}"><a class="fxv st-${st}${fxFlashOn(m) ? ' goal' : ''}" href="#fx-${esc(m.id)}" style="--h:${fxTeam(m.home).c};--a:${fxTeam(m.away).c}" aria-label="${esc((st === 'live' ? 'Live: ' : st === 'final' ? 'Full time: ' : 'Kicking off: ') + fxTitle(m))}">
       <span class="fxv-fx" aria-hidden="true"><i class="l"></i><i class="c"></i><i class="r"></i></span>
-      <span class="fxv-top">${tag}<span class="fxv-lg">${BALL(13)}${esc((FX_LG[m.league] || {}).name || '')}</span></span>
+      <span class="fxv-top">${tag}<span class="fxv-lg">${BALL(13)}${esc((FX_LG[m.league] || {}).name || '')}</span>${fxBetsOf(m.id).length ? `<span class="fxv-vin" title="Vinnie is ${esc(V_MOODS[vm].label.toLowerCase())}">${vinnieSVG(vm, 30)}<i>${esc(V_MOODS[vm].label)}</i></span>` : ''}</span>
       <span class="fxv-sb"><span class="fxv-tm">${fxKit(m.home)}<b>${esc(fxTeam(m.home).name)}</b></span>
         <span class="fxv-sc">${st === 'live' || st === 'final' ? `<b class="num">${sh}</b><i>–</i><b class="num">${sa}</b>` : `<small>${esc(fxTime(m.kickoff))}</small>`}</span>
         <span class="fxv-tm a"><b>${esc(fxTeam(m.away).name)}</b>${fxKit(m.away)}</span></span>
@@ -239,8 +330,40 @@ function fxBannerHTML() {
       <span class="fxv-who"><small>Who's on what</small><span class="fxv-wl">${whoH}</span></span>
       <span class="fxv-me${mine && res && res !== 'void' ? (res === mine.pick ? ' won' : ' lost') : ''}">${me}</span>
       <span class="rlv-go">${st === 'final' ? 'See the result' : 'Watch it'}<span aria-hidden="true">→</span></span>
-      <span class="fxsb-flash" aria-hidden="true">GOAL</span></a>`;
+      <span class="fxsb-flash" aria-hidden="true">GOAL</span></a>${st === 'live' ? fxRxBar(m) : ''}</div>`;
   }).join('');
+}
+// ---------- live reactions: tap an emoji and it floats up on everyone's screen ----------
+const FX_REACTS = ['⚽', '🔥', '😭', '🤡'];
+const fxRxBar = m => `<div class="fxreact" role="group" aria-label="React to ${esc(fxTitle(m))}">${FX_REACTS.map(e => `<button type="button" data-act="fx-rx" data-fx="${esc(m.id)}" data-e="${e}" aria-label="React ${e}">${e}</button>`).join('')}</div>`;
+const fxRxLast = {};
+function fxBurst(mid, e, u, n = 1) {
+  if (reduced()) return;
+  const tgt = document.querySelector(`.fxvw[data-fx="${CSS.escape(mid)}"] .fxv`) || (route.v === 'fx' && route.id === mid ? $('#fxSb .fxsb') : null);
+  if (!tgt) return;
+  const r = tgt.getBoundingClientRect(); if (r.bottom < 0 || r.top > innerHeight) return;
+  if (document.querySelectorAll('.fxfly').length > 40) return;
+  for (let i = 0; i < n; i++) {
+    const s = document.createElement('span'); s.className = 'fxfly'; s.textContent = e;
+    if (u && P(u)) { const b = document.createElement('i'); b.style.background = pcolor(u); b.textContent = (pname(u)[0] || '?').toUpperCase(); s.appendChild(b); }
+    const x = r.left + r.width * (0.55 + Math.random() * 0.4), y = r.bottom - 30;
+    s.style.left = x + 'px'; s.style.top = y + 'px';
+    document.body.appendChild(s);
+    const dx = (Math.random() - 0.5) * 80, dy = -(r.height * 0.6 + Math.random() * 80);
+    const a = s.animate([{ transform: 'translate(0,0) scale(.5)', opacity: 0 }, { transform: `translate(${dx * 0.3}px,${dy * 0.25}px) scale(1.15)`, opacity: 1, offset: 0.18 }, { transform: `translate(${dx}px,${dy}px) scale(1) rotate(${(Math.random() - 0.5) * 40}deg)`, opacity: 0 }], { duration: 1700 + Math.random() * 700, delay: i * 120, easing: 'cubic-bezier(.2,.7,.3,1)', fill: 'backwards' });
+    a.onfinish = () => s.remove();
+  }
+}
+function fxRxGot(p) {
+  if (!p || !FX_REACTS.includes(p.e) || !P(p.u) || !fxM(p.m)) return;
+  const k = p.u + p.m; if (now() - (fxRxLast[k] || 0) < 250) return; fxRxLast[k] = now();
+  fxBurst(p.m, p.e, p.u);
+}
+let fxRxMine = 0;
+function fxReact(mid, e) {
+  if (now() - fxRxMine < 350) return; fxRxMine = now();
+  fxBurst(mid, e, S.me, 2);
+  if (S.live && typeof fxRxSend === 'function') fxRxSend({ m: mid, e, u: S.me });
 }
 // keep the clock ticking between score updates, and redraw when a game's minute changes
 setInterval(() => {
@@ -259,6 +382,10 @@ function fxOnChange(prev, m) {
     const ge = (m.events || []).filter(e => e.type === 'goal' && e.team === (h > ph ? 'h' : 'a')).slice(-1)[0];
     toast('', 'fxgoal', `<b>${BALL(15)} GOAL · ${esc(fxTeam(who).name)}</b><span>${esc(fxTeam(m.home).name)} ${h}–${a} ${esc(fxTeam(m.away).name)} · ${esc(ge ? ge.t + (ge.x ? '+' + ge.x : '') + "'" : fxClock(m).label)}${ge && ge.player ? ' · ' + esc(ge.player) : ''}</span>${mine ? `<span>Your ${esc(fxLabel(m, mine.pick))} bet: ${fxPct(fxLive(m)[mine.pick])}% now</span>` : ''}`);
   }
+  if (h + a > ph + pa && fxState(m) === 'live') { // the room reacts to goals
+    const scorer = h > ph ? 'h' : 'a';
+    for (const b of fxBetsOf(m.id)) if (b.member !== S.me && S.demo) setTimeout(() => fxBurst(m.id, b.pick === scorer ? '🔥' : b.pick === 'd' ? '😭' : '🤡', b.member), 600 + Math.random() * 2200);
+  }
   const reds = x => (x.events || []).filter(e => e.type === 'red').length;
   if (reds(m) > reds(prev)) { const e = (m.events || []).filter(x => x.type === 'red').slice(-1)[0]; if (e) toast(`🟥 Red card for ${fxTeam(e.team === 'h' ? m.home : m.away).name}${e.player ? ' (' + e.player + ')' : ''} · ${t}`); }
   const was = fxResult(prev), r = fxResult(m);
@@ -268,6 +395,7 @@ function fxOnChange(prev, m) {
     else if (mine) { if (r === mine.pick) { toast(`Full time: ${fxTeam(m.home).name} ${h}–${a} ${fxTeam(m.away).name}. You won +${fmtC(mine.back - mine.amount)}.`); if (SB.confetti) SB.confetti({}); } else toast(`Full time: ${fxTeam(m.home).name} ${h}–${a} ${fxTeam(m.away).name}. Your ${fxLabel(m, mine.pick)} bet lost.`); }
     else toast(`Full time: ${fxTeam(m.home).name} ${h}–${a} ${fxTeam(m.away).name}.`);
   }
+  vOnGame(prev, m);
 }
 // the ticker: the group's games, live first
 function fxTapeItems() {
@@ -295,6 +423,8 @@ document.addEventListener('click', async e => {
       case 'fx-lg': FXV.lg = a.dataset.v; ls.set('fxf', { lg: FXV.lg, show: FXV.show }); render(); break;
       case 'fx-show': FXV.show = a.dataset.v; ls.set('fxf', { lg: FXV.lg, show: FXV.show }); render(); break;
       case 'fx-allres': FXV.all = true; render(); break;
+      case 'fx-rx': if (m && guard()) fxReact(m.id, a.dataset.e); break;
+      case 'fx-recap': if (m) { a.disabled = true; await fxShareRecap(m); a.disabled = false; } break;
     }
   } catch (err) { /* already toasted */ }
 });

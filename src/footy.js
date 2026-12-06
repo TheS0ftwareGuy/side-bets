@@ -206,6 +206,16 @@ Object.assign(act, {
     bump('fx_bets'); bump('fx_games'); schedule();
     return S.fx_bets[id];
   },
+  async fxSay(m, text) {
+    if (!m) return;
+    const id = 'fxc_' + newId();
+    await write('comments', id, 'set', { id, fx: m.id, by: S.me, text: text.slice(0, 600), at: now(), react: {} });
+  },
+  async fxPredict(m, h, a) {
+    if (!m || now() >= m.kickoff || fxState(m) !== 'open' && fxState(m) !== 'closed') { toast('Calls closed at kickoff.'); throw { code: 'closed' }; }
+    const id = (S.live ? S.group : 'demo') + '--' + m.id + '--' + S.me;
+    await write('fx_preds', id, 'set', { matchId: m.id, member: S.me, h: Math.max(0, Math.min(20, h | 0)), a: Math.max(0, Math.min(20, a | 0)), at: now() });
+  },
   async fxBring(m) {
     if (fxInGroup(m.id)) return;
     const gid = (S.live ? S.group : 'demo') + '--' + m.id;
@@ -246,7 +256,7 @@ function fxDemo(n, ids) {
   g('dm-che', 'PL', 'Chelsea', 'Leeds', fxAt(-2, '14:30'), [0.64, 0.21, 0.15], fin(3, 0, [{ t: 12, type: 'goal', team: 'h' }, { t: 40, type: 'goal', team: 'h' }, { t: 77, type: 'goal', team: 'h' }]));
   g('dm-wol', 'PL', 'Wolverhampton', 'Bournemouth', fxAt(-1, '10:00'), [0.36, 0.28, 0.36], { status: 'PST', void: true });
   g('dm-mci2', 'PL', 'Manchester City', 'Fulham', fxAt(-2, '15:15'), [0.74, 0.16, 0.1], fin(2, 2, [{ t: 9, type: 'goal', team: 'h' }, { t: 33, type: 'goal', team: 'a' }, { t: 70, type: 'goal', team: 'a' }, { t: 90, x: 4, type: 'goal', team: 'h' }]));
-  for (const m of Object.values(M)) if (m.endAt === 0) m.endAt = m.kickoff + 115 * 60000;
+  for (const m of Object.values(M)) { if (m.endAt === 0) m.endAt = m.kickoff + 115 * 60000; m.rk = m.league === 'CL' ? 'cl-md6' : m.kickoff < n - 6 * H ? 'pl-14' : 'pl-15'; m.rn = m.league === 'CL' ? 6 : m.rk === 'pl-14' ? 14 : 15; }
   const B = {}, bet = (mid, u, pick, amount, ago) => { const m = M[mid], id = 'fb_' + mid + '_' + u; B[id] = { id, matchId: mid, member: u, pick, amount, odds: m.odds[pick], prob: m.probs[pick], boost: false, at: Math.min(m.kickoff - ago, n - 60000) }; };
   bet('dm-live', Y, 'h', 150, 5 * H); bet('dm-live', J, 'a', 200, 4 * H); bet('dm-live', MY, 'd', 80, 2 * H); bet('dm-live', SM, 'h', 60, H);
   bet('dm-soon', J, 'h', 100, 3 * H); bet('dm-soon', AV, 'a', 120, H);
@@ -255,7 +265,27 @@ function fxDemo(n, ids) {
   bet('dm-che', MY, 'h', 100, 8 * H); bet('dm-che', Y, 'd', 50, 2 * H);
   bet('dm-wol', SM, 'h', 40, 5 * H);
   const G = {}; for (const mid of ['dm-live', 'dm-soon', 'dm-mu', 'dm-rma', 'dm-tot', 'dm-che', 'dm-wol']) G['demo--' + mid] = { id: 'demo--' + mid, matchId: mid, by: mid === 'dm-rma' ? J : Y, at: M[mid].kickoff - DAY };
+  M['dm-bar'].boost = { pick: 'h', odds: Math.min(10, Math.round(M['dm-bar'].odds.h * 125) / 100), was: M['dm-bar'].odds.h };
   S.fx_matches = M; S.fx_bets = B; S.fx_games = G;
+  // Survivor: a Premier League run three rounds in, and a Champions League run waiting on you
+  const pk = (team) => ({ team });
+  S.sv_runs = {
+    'sv-demo-pl': { id: 'sv-demo-pl', status: 'active', league: 'PL', createdBy: J, createdAt: n - 17 * DAY, activatedAt: n - 16 * DAY, members: [Y, J, MY, SM, AV].sort(), agree: { [Y]: 1, [J]: 1, [MY]: 1, [SM]: 1, [AV]: 1 },
+      backs: { [AV]: { at: n - 8 * DAY } },
+      rounds: {
+        'pl-13': { first: n - 9 * DAY, picks: { [Y]: pk('Liverpool'), [J]: pk('Arsenal'), [MY]: pk('Chelsea'), [SM]: pk('Newcastle'), [AV]: pk('Wolverhampton') }, out: [AV], auto: [] },
+        'pl-14': { first: n - 3 * DAY - 2 * H, picks: { [Y]: pk('Brentford'), [J]: pk('Chelsea'), [MY]: pk('Manchester City'), [SM]: pk('Tottenham'), [AV]: pk('Chelsea') }, out: [MY, SM], auto: [SM] }
+      } },
+    'sv-demo-cl': { id: 'sv-demo-cl', status: 'proposed', league: 'CL', createdBy: J, createdAt: n - 5 * H, agree: { [J]: n - 5 * H, [MY]: n - 4 * H, [SM]: n - 3 * H, [AV]: n - 2 * H } }
+  };
+  S.sv_picks = {
+    ['sv-demo-pl--' + J + '--pl-15']: { id: 'sv-demo-pl--' + J + '--pl-15', runId: 'sv-demo-pl', member: J, round: 'pl-15', matchId: 'dm-soon', side: 'h', team: 'Liverpool', phase: 'lg', at: n - 3 * H },
+    ['sv-demo-pl--' + AV + '--pl-15']: { id: 'sv-demo-pl--' + AV + '--pl-15', runId: 'sv-demo-pl', member: AV, round: 'pl-15', matchId: 'dm-live', side: 'h', team: 'Arsenal', phase: 'lg', at: n - 5 * H }
+  };
+  S.fx_preds = {}; const call = (mid, u, h, a) => { const id = 'demo--' + mid + '--' + u; S.fx_preds[id] = { id, matchId: mid, member: u, h, a, at: n - 3 * H }; };
+  call('dm-live', J, 1, 2); call('dm-live', MY, 1, 1); call('dm-live', SM, 2, 1); call('dm-tot', Y, 1, 2); call('dm-tot', J, 2, 0); call('dm-mu', MY, 0, 2);
+  const say = (mid, u, text, ago) => { const id = 'fxc_' + mid + u + ago; S.comments[id] = { id, fx: mid, by: u, text, at: n - ago, react: {} }; };
+  say('dm-live', J, 'Chelsea at 4.14 is daylight robbery. Free money.', 2 * H); say('dm-live', Y, 'Enjoy donating to Vinnie', 1.5 * H); say('dm-live', MY, 'Draw. Always the draw.', 50 * 60000);
   fxSim = { t0: n };
 }
 // the live demo game runs about 25 times faster than real life: 1 game minute every 2.5 seconds
@@ -273,9 +303,11 @@ function fxDemoTick() {
   const evs = FX_SIM_EV.filter(e => e[0] <= mm && status !== 'NS').map(([t, type, team]) => ({ t, type, team, player: '', detail: '' }));
   const sc = { h: evs.filter(e => e.type === 'goal' && e.team === 'h').length, a: evs.filter(e => e.type === 'goal' && e.team === 'a').length };
   const cap = status === '1H' ? 45 : 90;
-  put('dm-live', { status, elapsed: Math.min(mm, cap), extra: Math.max(0, mm - cap) || null, score: sc, events: evs, syncedAt: now(), ...(status === 'FT' ? { ft: sc, endAt: S.fx_matches['dm-live'].endAt || now() } : {}) });
+  put('dm-live', { kickoff: now() - (mm + (mm > 45 ? 15 : 0)) * 60000, status, elapsed: Math.min(mm, cap), extra: Math.max(0, mm - cap) || null, score: sc, events: evs, syncedAt: now(), ...(status === 'FT' ? { ft: sc, endAt: S.fx_matches['dm-live'].endAt || now() } : {}) });
   const soon = S.fx_matches['dm-soon'];
   if (soon && now() >= soon.kickoff) put('dm-soon', { status: '1H', elapsed: Math.min(45, Math.floor((now() - soon.kickoff) / 60000) + 1), score: { h: 0, a: 0 }, syncedAt: now() });
+  const lm = S.fx_matches['dm-live'];
+  if (lm && fxState(lm) === 'live' && Math.random() < 0.22) { const bs = fxBetsOf('dm-live').filter(b => b.member !== S.me); const b = bs[Math.floor(Math.random() * bs.length)]; if (b) fxBurst('dm-live', FX_REACTS[Math.floor(Math.random() * FX_REACTS.length)], b.member); }
   if (!changed.length) return;
   bump('fx_matches');
   for (const [p, m] of changed) fxOnChange(p, m);
@@ -283,3 +315,27 @@ function fxDemoTick() {
 }
 setInterval(fxDemoTick, 1000);
 const fxSimSkip = ms => { if (fxSim) { fxSim.t0 -= ms; fxDemoTick(); } };
+
+// ---------- the score predictor, team records ----------
+const fxPredsOf = mid => Object.values(S.fx_preds || {}).filter(p => p && p.matchId === mid).sort((a, b) => (a.at || 0) - (b.at || 0));
+const fxMyPred = (mid, u = S.me) => fxPredsOf(mid).find(p => p.member === u) || null;
+function fxExactHits(u) {
+  let n = 0;
+  for (const p of Object.values(S.fx_preds || {})) {
+    if (!p || p.member !== u) continue; const m = fxM(p.matchId), r = m && fxResult(m);
+    if (!r || r === 'void') continue; const f = m.ft && m.ft.h != null ? m.ft : m.score;
+    if (f && f.h === p.h && f.a === p.a) n++;
+  }
+  return n;
+}
+// how the group (or one person) has done backing each team
+function fxTeamRecords(u) {
+  const out = {};
+  for (const b of Object.values(S.fx_bets || {})) {
+    if (!b || (u && b.member !== u) || b.pick === 'd') continue;
+    const m = fxM(b.matchId), n = fxNet(b); if (!m || n == null || fxResult(m) === 'void') continue;
+    const t = fxTeam(b.pick === 'h' ? m.home : m.away), k = t.full, r = out[k] || (out[k] = { team: t, w: 0, l: 0, net: 0, n: 0 });
+    r.n++; r.net += n; if (n > 0) r.w++; else r.l++;
+  }
+  return out;
+}
