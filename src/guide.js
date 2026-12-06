@@ -4,10 +4,11 @@
 S.prefs = null;
 const prefOwner = () => (S.uid && !S.demo ? S.uid : 'guest');
 const prefSeen = k => !!(ls.get('seen:' + k + ':' + prefOwner(), false) || (S.prefs && S.prefs[k]) || ls.get('seen:' + k + ':guest', false));
-async function markSeen(k) {
-  ls.set('seen:' + k + ':' + prefOwner(), Date.now());
+async function markSeen(k) { // one key or a list, saved in a single write so they can't overwrite each other
+  const ks = [].concat(k), t = Date.now();
+  for (const x of ks) ls.set('seen:' + x + ':' + prefOwner(), t);
   if (!S.uid || S.demo || !supa) return;
-  S.prefs = { ...(S.prefs || {}), [k]: Date.now() };
+  S.prefs = { ...(S.prefs || {}) }; for (const x of ks) S.prefs[x] = t;
   try { await supa.from('user_prefs').upsert({ user_id: S.uid, data: S.prefs, updated_at: new Date().toISOString() }); } catch (e) { /* this device still remembers */ }
 }
 async function loadPrefs() {

@@ -349,8 +349,9 @@ function fxNews(again) {
     <div class="news-acts"><button type="button" class="btn pri sm" data-n="go">Open Matchday</button><button type="button" class="btn sm" data-n="more">How it works</button><button type="button" class="btn sm ghost" data-n="ok">Got it</button></div>`;
   document.body.appendChild(n);
   requestAnimationFrame(() => n.classList.add('in'));
-  // it counts as seen once it's closed, not when it appears, so a quick reload doesn't use it up
-  const close = () => { if (!prefSeen('news:u3')) markSeen('news:u3'); n.classList.remove('in'); n.classList.add('out'); setTimeout(() => { n.remove(); schedule(); }, 300); };
+  // it counts as seen once it's closed, not when it appears, so a quick reload doesn't use it up.
+  // It's the last update card anyone gets: closing it retires the older Update 2 and 2.1 cards too.
+  const close = () => { const ks = ['news:u3', 'news:u21', 'news:u2'].filter(k => !prefSeen(k)); if (ks.length) markSeen(ks); n.classList.remove('in'); n.classList.add('out'); setTimeout(() => { n.remove(); schedule(); }, 300); };
   n.addEventListener('click', e => {
     const b = e.target.closest('[data-n]'); if (!b) return;
     if (b.dataset.n === 'go') { close(); location.hash = 'footy'; }

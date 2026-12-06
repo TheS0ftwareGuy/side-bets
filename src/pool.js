@@ -385,7 +385,7 @@ function wirePoolForm(b, outsEl, onChange = () => {}) {
 function poolNews() {
   if (document.querySelector('.news')) return;
   const missedU2 = !prefSeen('news:u2');
-  markSeen('news:u21'); if (missedU2) markSeen('news:u2');
+  markSeen(missedU2 ? ['news:u21', 'news:u2'] : 'news:u21');
   const n = document.createElement('div');
   n.className = 'news'; n.setAttribute('role', 'dialog'); n.setAttribute('aria-label', "What's new in Update 2.1");
   n.innerHTML = `<button type="button" class="x sm" data-n="x" aria-label="Close">×</button><span class="news-k">Update 2.1 · New</span><h3>${POOL_GLOBE} Global bets are now pools</h3>
