@@ -833,7 +833,7 @@ body.gated{background:#070b16}
 .fxh-k{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:850;letter-spacing:.1em;text-transform:uppercase;color:#bbf7d0}
 .fxhero h1{margin:4px 0 6px;font-size:clamp(30px,4.6vw,44px);letter-spacing:-.035em;line-height:1}
 .fxhero p{margin:0;max-width:560px;opacity:.85;font-size:15px}
-.fxh-b{margin-top:14px}.fxh-b .btn{background:rgba(255,255,255,.12);border-color:rgba(255,255,255,.25);color:#fff}
+.fxh-b{margin-top:14px;display:flex;flex-wrap:wrap;gap:8px}.fxh-b .btn{background:rgba(255,255,255,.12);border-color:rgba(255,255,255,.25);color:#fff}
 .fxh-s{display:flex;gap:10px;flex-wrap:wrap}
 .fxh-s div{display:grid;min-width:96px;padding:10px 14px;border-radius:14px;background:rgba(0,0,0,.22);box-shadow:inset 0 0 0 1px rgba(255,255,255,.1)}
 .fxh-s small{font-size:10.5px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;opacity:.7}

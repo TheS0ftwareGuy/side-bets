@@ -90,7 +90,7 @@ function renderFooty(v) {
   }
   const s = fxStats(S.me), list = fxShown(), board = fxList().filter(m => fxInGroup(m.id) && ['open', 'closed', 'live', 'starting'].includes(fxState(m)));
   region($('#fxHero'), JSON.stringify([s.w, s.l, s.held, board.length, S.vx.players]), `<div class="fxh-l"><span class="fxh-k">${BALL(15)}Update 3</span><h1>Matchday</h1><p>Premier League and Champions League. Bet on a win, a draw or a loss against the bank. Your odds lock when you bet, and it all settles itself at full time.</p>
-      <div class="fxh-b"><button type="button" class="btn sm" data-act="fx-how">How Matchday works</button></div></div>
+      <div class="fxh-b"><button type="button" class="btn sm" data-act="fx-how">How Matchday works</button><button type="button" class="btn sm" data-act="fx-news">What's new in Update 3</button></div></div>
     <div class="fxh-s"><div><small>Your record</small><b class="num">${s.w}–${s.l}</b></div><div><small>In play</small><b class="num">${fmtC(s.held)}</b></div><div><small>On the board</small><b class="num">${board.length}</b></div></div>
     <span class="fxh-pitch" aria-hidden="true"><i></i><i></i><i></i></span>`);
   region($('#vCard'), JSON.stringify([vMood(), vMonth(), (vBoost() || {}).id, (vBoost() || {}).boost, vMuted(), Math.floor(now() / 600000), S.vx.players, fxMyPick((vBoost() || {}).id)]), vCardHTML());
@@ -420,6 +420,7 @@ document.addEventListener('click', async e => {
       case 'fx-slip': if (m) fxSlip(m, a.dataset.p); break;
       case 'fx-bring': if (m && guard()) { await act.fxBring(m); toast(`${fxTitle(m)} is on the board. Everyone in the group can see it now.`); } break;
       case 'fx-how': fxHow(); break;
+      case 'fx-news': fxNews(true); break;
       case 'fx-lg': FXV.lg = a.dataset.v; ls.set('fxf', { lg: FXV.lg, show: FXV.show }); render(); break;
       case 'fx-show': FXV.show = a.dataset.v; ls.set('fxf', { lg: FXV.lg, show: FXV.show }); render(); break;
       case 'fx-allres': FXV.all = true; render(); break;
