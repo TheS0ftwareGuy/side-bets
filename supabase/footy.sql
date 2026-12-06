@@ -79,6 +79,48 @@ revoke all on public.fx_games, public.fx_bets from anon, authenticated;
 grant select, insert on public.fx_games to authenticated;
 grant select on public.fx_bets to authenticated;
 
+-- the score predictor: call the exact score before kickoff, for bragging rights (no coins).
+-- Calls stay secret until kickoff.
+create table if not exists public.fx_preds (
+  id text primary key,
+  group_id uuid not null references public.groups on delete cascade,
+  match_id text not null references public.fx_matches on delete cascade,
+  member_id text not null,
+  data jsonb not null check (pg_column_size(data) < 2000),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists fx_preds_group_idx on public.fx_preds (group_id);
+create or replace function public.fx_preds_derive() returns trigger
+language plpgsql as $$
+begin
+  new.match_id := new.data ->> 'matchId';
+  new.member_id := new.data ->> 'member';
+  if new.id <> new.group_id::text || '--' || new.match_id || '--' || new.member_id then raise exception 'bad call'; end if;
+  if not (coalesce((new.data ->> 'h')::int, -1) between 0 and 20 and coalesce((new.data ->> 'a')::int, -1) between 0 and 20) then raise exception 'Pick a score.'; end if;
+  new.data := new.data || jsonb_build_object('at', public.rl_now_ms());
+  new.updated_at := now();
+  return new;
+end $$;
+drop trigger if exists fx_preds_derive on public.fx_preds;
+create trigger fx_preds_derive before insert or update on public.fx_preds for each row execute function public.fx_preds_derive();
+alter table public.fx_preds enable row level security;
+drop policy if exists fx_preds_read on public.fx_preds;
+create policy fx_preds_read on public.fx_preds for select to authenticated
+  using (public.is_member(group_id) and (public.can_act_as(group_id, member_id)
+    or exists (select 1 from public.fx_matches x where x.id = fx_preds.match_id and x.kickoff <= now())));
+drop policy if exists fx_preds_write on public.fx_preds;
+create policy fx_preds_write on public.fx_preds for insert to authenticated
+  with check (public.can_act_as(group_id, data ->> 'member')
+              and exists (select 1 from public.fx_matches x where x.id = (data ->> 'matchId') and x.kickoff > now() and x.status in ('NS', 'TBD')));
+drop policy if exists fx_preds_change on public.fx_preds;
+create policy fx_preds_change on public.fx_preds for update to authenticated
+  using (public.can_act_as(group_id, member_id) and exists (select 1 from public.fx_matches x where x.id = fx_preds.match_id and x.kickoff > now()))
+  with check (public.can_act_as(group_id, data ->> 'member')
+              and exists (select 1 from public.fx_matches x where x.id = (data ->> 'matchId') and x.kickoff > now() and x.status in ('NS', 'TBD')));
+revoke all on public.fx_preds from anon, authenticated;
+grant select, insert, update on public.fx_preds to authenticated;
+
 -- place a bet at the bank's current odds. Betting closes 5 minutes before kickoff; one pick per person per game.
 create or replace function public.fx_bet(p_group uuid, p_member text, p_match text, p_pick text, p_amount int) returns jsonb
 language plpgsql security definer set search_path = public as $$
@@ -141,6 +183,18 @@ begin
   end loop;
   return n;
 end $$;
+-- Vinnie's daily boost: one juicier price a day, set by the sync function before betting closes
+create or replace function public.fx_set_boost(p_rows jsonb) returns int
+language plpgsql security definer set search_path = public as $$
+declare r jsonb; n int := 0;
+begin
+  for r in select * from jsonb_array_elements(coalesce(p_rows, '[]'::jsonb)) loop
+    update fx_matches set data = data || jsonb_build_object('boost', r -> 'boost')
+    where id = r ->> 'id' and kickoff > now() + interval '5 minutes' and status in ('NS', 'TBD');
+    if found then n := n + 1; end if;
+  end loop;
+  return n;
+end $$;
 -- one run at a time, at most once every p_gap_ms; returns the saved state, or null when it's too soon
 create or replace function public.fx_sync_claim(p_gap_ms bigint) returns jsonb
 language plpgsql security definer set search_path = public as $$
@@ -159,8 +213,9 @@ revoke execute on function public.fx_upsert(jsonb) from public, anon, authentica
 revoke execute on function public.fx_set_odds(jsonb) from public, anon, authenticated;
 revoke execute on function public.fx_sync_claim(bigint) from public, anon, authenticated;
 revoke execute on function public.fx_sync_save(jsonb) from public, anon, authenticated;
-grant execute on function public.fx_upsert(jsonb), public.fx_set_odds(jsonb), public.fx_sync_claim(bigint), public.fx_sync_save(jsonb) to service_role;
-grant all on public.fx_matches, public.fx_sync, public.fx_games, public.fx_bets to service_role;
+revoke execute on function public.fx_set_boost(jsonb) from public, anon, authenticated;
+grant execute on function public.fx_upsert(jsonb), public.fx_set_odds(jsonb), public.fx_set_boost(jsonb), public.fx_sync_claim(bigint), public.fx_sync_save(jsonb) to service_role;
+grant all on public.fx_matches, public.fx_sync, public.fx_games, public.fx_bets, public.fx_preds to service_role;
 
 do $$ begin
   alter publication supabase_realtime add table public.fx_matches;
@@ -170,4 +225,7 @@ do $$ begin
 exception when duplicate_object then null; end $$;
 do $$ begin
   alter publication supabase_realtime add table public.fx_bets;
+exception when duplicate_object then null; end $$;
+do $$ begin
+  alter publication supabase_realtime add table public.fx_preds;
 exception when duplicate_object then null; end $$;
