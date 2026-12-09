@@ -51,7 +51,7 @@ function rkOptHTML(t, cx, kind, i, mine, my) {
 function rkTonightHTML(cc) {
   const t = cc.open, cx = t && rkCtx(t);
   if (!t) return rkRecapHTML(cc);
-  if (!cx || !cx.on) return '';
+  if (!cx || !cx.on) return rkOptInHTML(cc, t);
   const rule = RK_RULES[cx.rule], ph = rlPhase(t), open = ph === 'open', mine = rlIn(cc), my = rkMyBet(t), myB = rkMyBounty(t);
   const bets = rkBetsOf(t.id).sort((a, b) => b.amount - a.amount), bnts = rkBountiesOf(t.id).sort((a, b) => b.amount - a.amount);
   const par = cx.tier >= 0 ? rkPar(cx.tier) : null;
@@ -71,6 +71,18 @@ function rkTonightHTML(cc) {
     <div class="rkbnts">${vb}${bnts.map(x => `<div class="rkbnt">${avatar(x.member, 'sm')}<b>${esc(rkWho(x.member))}</b><span>${esc(RK_UP[x.target])}</span><b class="num">${fmtC(x.amount)}</b>${x.member === S.me && open ? `<button type="button" class="lnk" data-act="rk-unbounty" data-tid="${esc(t.id)}">Take back</button>` : ''}</div>`).join('') || (vb ? '' : '<p class="muted" style="margin:0">No bounties yet.</p>')}</div>
     ${!mine && open ? `<button type="button" class="btn" style="width:100%;margin-top:10px" data-act="rk-bounty" data-tid="${esc(t.id)}">${myB ? 'Change your bounty' : 'Put up a bounty'}</button><p class="fhint">If they make it, the players split it. If not, you get it back.</p>` : ''}
     ${!open ? `<div class="rkrx-wrap" data-rlrx="${esc(t.id)}"><span>Watching? React</span>${rkRxBar(t)}</div>` : ''}</div>`;
+}
+
+// a tournament set up before Update 3.1: the players can switch it to the ranked rules together
+function rkOptInHTML(cc, t) {
+  if (t.res || rlPhase(t) !== 'open') return '';
+  const req = cc.c.lineup.filter(u => P(u) && !P(u).gone), yes = t.rankYes || [], mine = rlIn(cc), iSaid = yes.includes(S.me);
+  const wait = req.filter(u => !yes.includes(u));
+  return `<div class="box rkoptin"><div class="rkt-top">${rkEmblem(3, 40)}<div><span class="gd-kick">Update 3.1</span><h3>Play this one ranked?</h3></div></div>
+    <p class="muted" style="margin:0 0 10px">This tournament was set up before Rocket League Ranked went live, so it's on the old rules. Switch it and tonight gets the rule of the night, bets against Vinnie, bounties, Vinnie's bonuses and jackpot shares from this team's own record. It switches once everyone in the lineup says yes, before bets close.</p>
+    <div class="rkvotes">${req.map(u => `<span class="${yes.includes(u) ? 'ok' : ''}">${avatar(u, 'sm')}${esc(u === S.me ? 'You' : pname(u))}${yes.includes(u) ? ' ✓' : ''}</span>`).join('')}</div>
+    ${mine ? `<button type="button" class="btn ${iSaid ? '' : 'pri'}" style="width:100%;margin-top:10px" data-act="rk-optin" data-tid="${esc(t.id)}" data-v="${iSaid ? 0 : 1}">${iSaid ? 'Take my yes back' : wait.length === 1 ? 'Say yes and make it ranked' : 'Say yes to ranked'}</button>` : ''}
+    <p class="fhint">${wait.length ? 'Waiting on ' + esc(wait.map(u => u === S.me ? 'you' : pname(u)).join(' and ')) + '.' : ''} Its result counts towards the team's record either way.</p></div>`;
 }
 
 // ---------- after a night: points, rank changes, bets and bounties ----------
@@ -117,6 +129,7 @@ function rkThreadHTML(cc) {
   const items = [], cx = rkCtx(t);
   if (cx) for (const b of rkBetsOf(t.id)) items.push({ t: b.at || t.createdAt, sys: `<b style="color:${pcolor(b.member)}">${esc(rkWho(b.member))}</b> bet <b class="num">${fmtC(b.amount)}</b> against Vinnie on ${esc(rkBetLong(b))} at <b class="num">${rkBetOdds(cx, b).toFixed(2)}×</b>` });
   for (const x of rkBountiesOf(t.id)) items.push({ t: x.at || t.createdAt, sys: `<b style="color:${pcolor(x.member)}">${esc(rkWho(x.member))}</b> put up <b class="num">${fmtC(x.amount)}</b> for: ${esc(RK_UP[x.target])}` });
+  if (t.rankedAt) items.push({ t: t.rankedAt, sys: '🏅 Everyone said yes: this one is ranked' });
   if (rlPhase(t) !== 'open' || t.res) {
     const pk = rlState().picks[t.id] || {};
     items.push({ t: t.startsAt - RL.CLOSE, sys: '🔒 Bets closed' + (Object.keys(pk).length ? ' · picks: ' + Object.entries(pk).map(([u, p]) => `<b style="color:${pcolor(u)}">${esc(rkWho(u))}</b> ${esc(RL_SHORT[p])}`).join(' · ') : '') });
@@ -253,7 +266,7 @@ async function rkShareStory(tid) {
 // celebrate a rank-up or a record night once per device, the first time you see it
 function rkCelebrate(cc) {
   const info = cc.last; if (!info || !info.played) return;
-  const N = rkTeams().nights[info.id]; if (!N || !(N.rankUp || N.record || N.placedNow) || now() - N.at > 3 * DAY) return;
+  const N = rkTeams().nights[info.id]; if (!N || !rkOnAt(N.at) || !(N.rankUp || N.record || N.placedNow) || now() - N.at > 3 * DAY) return; // nights from before the launch paid nothing, so no party
   const k = 'rkcel:' + info.id; if (ls.get(k, 0)) return; ls.set(k, now());
   if (SB.confetti) SB.confetti({ n: N.rankUp ? 140 : 80 });
   if (typeof vPop === 'function') vPop('crying', N.rankUp ? `${rlLineupName(cc.c, 3)} ranked up to ${rkName(N.tierAfter)}. That's ${RK.RANKUP * N.tierAfter * (N.fast ? 2 : 1)} coins each out of my vault.` : N.placedNow ? `Placed in ${rkName(N.tierAfter)}. Let's see you keep it.` : `New record: ${RL_ROUNDS[N.o]}. I felt that one.`, { force: true, ms: 6000 });
@@ -269,7 +282,7 @@ function rkNews() {
   n.innerHTML = `<button type="button" class="x sm" data-n="x" aria-label="Close">×</button><span class="news-k">Update 3.1 · Rocket League Ranked</span>
     <div class="u3-top">${vinnieSVG('sweaty', 76)}<h3>${rkEmblem(3, 22)} Your Rocket League teams have ranks now</h3></div>
     <p>Every team climbs from <b>Bronze to Grand Champ</b>. Each match you win earns points, every rank pays every Monday, and the better your record, the bigger the bonus Vinnie pays on right calls.</p>
-    <ul class="news-list"><li>🏦 <b>Bet against Vinnie</b> on any tournament, priced from your team's own record</li><li>🎲 A <b>rule of the night</b>, and a Friday Main Event</li><li>🎯 <b>Bounties</b> from friends for going deep, plus streak and drought multipliers</li><li>💬 A match thread and live reactions for every tournament</li>${missedU3 ? '<li>⚽ Also new: <b>Matchday</b>. Bet on the Premier League and Champions League against the bank</li>' : ''}</ul>
+    <ul class="news-list"><li>🏦 <b>Bet against Vinnie</b> on any tournament, priced from your team's own record</li><li>🎲 A <b>rule of the night</b>, and a Friday Main Event</li><li>🎯 <b>Bounties</b> from friends for going deep, plus streak and drought multipliers</li><li>💬 A match thread and live reactions for every tournament</li><li>🔁 Set one up before this update? Everyone in the lineup can switch it to ranked</li>${missedU3 ? '<li>⚽ Also new: <b>Matchday</b>. Bet on the Premier League and Champions League against the bank</li>' : ''}</ul>
     <div class="news-acts"><button type="button" class="btn pri sm" data-n="go">See the teams</button><button type="button" class="btn sm" data-n="more">How ranks work</button><button type="button" class="btn sm ghost" data-n="ok">Got it</button></div>`;
   document.body.appendChild(n);
   requestAnimationFrame(() => n.classList.add('in'));
@@ -297,6 +310,7 @@ document.addEventListener('click', async e => {
       case 'rk-story': rkShareStory(a.dataset.tid); break;
       case 'rk-rx': if (t) rkReact(t.id, a.dataset.e); break;
       case 'rk-news': rkNews(); break;
+      case 'rk-optin': if (t && guard()) { const r = await act.rkRankVote(t, a.dataset.v === '1'); if (r && r.ranked) { toast("It's ranked. Bets against Vinnie are open."); if (SB.confetti) SB.confetti({ n: 60 }); } else if (a.dataset.v === '1') toast('Your yes is in. Waiting on the rest of the lineup.'); } break;
     }
   } catch (err) { /* the action already said what went wrong */ }
 });

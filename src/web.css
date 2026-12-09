@@ -1358,3 +1358,7 @@ a.rkb:hover{background:var(--panel)}
 }
 .rkrx-wrap{display:flex;align-items:center;justify-content:center;gap:10px;margin-top:12px;font-size:13px;font-weight:800;color:var(--muted)}
 .rkrx-wrap .fxreact{position:static;background:var(--panel);box-shadow:none;backdrop-filter:none}
+.rkoptin{border-color:color-mix(in srgb,#3fbfc4 45%,var(--line));background:linear-gradient(160deg,color-mix(in srgb,#3fbfc4 12%,var(--card)),var(--card) 60%)}
+.rkvotes{display:flex;flex-wrap:wrap;gap:6px}
+.rkvotes>span{display:inline-flex;align-items:center;gap:6px;padding:4px 10px 4px 4px;border-radius:999px;background:var(--panel);font-size:13px;font-weight:700}
+.rkvotes>span.ok{background:color-mix(in srgb,#19b981 18%,var(--card))}

@@ -2,7 +2,7 @@
 // A team is the same players in the same mode. Its record and rank belong to those players, so they carry on
 // across jackpots: win one, run it back, and the history keeps going. Everything here is replayed from the
 // tournaments themselves, so every phone works out the same ranks, prices and payouts.
-const RK_AT = Date.UTC(2026, 11, 9, 7); // 2 AM Toronto, Dec 9 2026: tournaments started from then on use these rules; nothing before changes
+const RK_AT = Date.UTC(2026, 11, 9, 6, 30); // 1:30 AM Toronto, Dec 9 2026 (just before it went live): tournaments set up from then on use these rules; older ones can opt in
 const RK = {
   ODDS_N: 10, EDGE: 0.05, MAXP: 25, BOOST: 1.25, DROUGHT: 1.1, DMAX: 2, UNDERDOG: 1.5,
   PLACE: 5, UP: 100, PROMO: 80, WIN: 20, DECAY: 10, CAP: 2.5, STREAK: [1, 1.25, 1.5, 2],
@@ -24,8 +24,9 @@ const RK_RULES = {
 const RK_UP = ['', 'Win a match (round 2+)', 'Reach the quarters', 'Reach the semis', 'Reach the final', 'Win it all'];
 const RK_UPS = ['', 'Round 2+', 'Quarters+', 'Semis+', 'Final+', 'Win it all'];
 
-const rkOn = t => !S.live || ((t.createdAt || t.startsAt || 0) >= RK_AT);
-const rkOnAt = at => !S.live || at >= RK_AT;
+// tournaments set up before the switch can opt in: everyone in the lineup says yes (t.ranked)
+const rkOn = t => (!S.live && !S.rkStrict) || ((t.createdAt || t.startsAt || 0) >= RK_AT) || !!t.ranked;
+const rkOnAt = at => (!S.live && !S.rkStrict) || at >= RK_AT;
 const rkKeyOf = c => rlKey(c.mode, c.size, c.lineup || []);
 const RK_WD = new Intl.DateTimeFormat('en-US', { timeZone: RL_TZ, weekday: 'short' });
 // Friday is Main Event night (a night runs 5 AM to 5 AM, so Friday's midnight 3v3 still counts)
@@ -299,6 +300,17 @@ Object.assign(act, {
   async rkUnbounty(t) {
     if (!rkOpenFor(t)) { toast('Bounties for this one are closed.'); throw { code: 'closed' }; }
     await write('rl_bounties', t.id + '--' + S.me, 'delete');
+  },
+  // switch a tournament set up before Update 3.1 to the ranked rules: it happens once everyone in the lineup says yes
+  async rkRankVote(t, yes) {
+    if (!t || t.res || rlPhase(t) !== 'open') { toast('Bets for this one are closed.'); throw { code: 'closed' }; }
+    if (S.live) return rlRpc('rl_rank_vote', { p_tid: t.id, p_by: S.me, p_yes: !!yes });
+    const c = S.rl_cards[t.cardId], cur = S.rl_tourneys[t.id];
+    let ys = (cur.rankYes || []).filter(u => u !== S.me); if (yes) ys.push(S.me);
+    const req = (c.lineup || []).filter(u => P(u) && !P(u).gone);
+    S.rl_tourneys[t.id] = req.every(u => ys.includes(u)) ? { ...cur, rankYes: undefined, ranked: true, rankedAt: now() } : { ...cur, rankYes: ys };
+    bump('rl_tourneys'); schedule();
+    return { ranked: !!S.rl_tourneys[t.id].ranked };
   },
   async rkSay(t, text) {
     const id = 'rlc_' + newId();

@@ -47,7 +47,7 @@ function rlHomeHTML() {
   const list = rlActive().filter(cc => cc.open || cc.played || cc.jack || cc.won || rlIn(cc))
     .sort((a, b) => (rlIn(b) - rlIn(a)) || ((b.open ? 1 : 0) - (a.open ? 1 : 0)) || (b.jack - a.jack));
   if (!list.length) return '';
-  return `<div class="sech"><h2>${RL_ICON(20)} Rocket League jackpots</h2><span class="sechr"><button class="lnk" data-act="rl-how">How it works</button><button class="btn sm" data-act="rl-new">New tournament</button></span></div><div class="rlgrid">${list.map(rlCardHTML).join('')}</div>`;
+  return `<div class="sech"><h2>${RL_ICON(20)} Rocket League jackpots</h2><span class="sechr"><button class="lnk" data-act="rk-news">What's new in 3.1</button><button class="lnk" data-act="rl-how">How it works</button><button class="btn sm" data-act="rl-new">New tournament</button></span></div><div class="rlgrid">${list.map(rlCardHTML).join('')}</div>`;
 }
 
 // ---------- the live banner on the Markets page: shows from the moment picks lock until the hour is up ----------
@@ -98,7 +98,7 @@ function renderRl(v) {
     mounted = 'rl:' + cc.id;
     v.innerHTML = `<div class="wrap"><a class="back" href="#markets">← All markets</a><div id="rlHero"></div>
       <div class="dgrid"><div class="dmain"><div id="rlNow"></div><div id="rkTonight"></div><div id="rkThread"></div><div id="rlHist"></div></div>
-      <aside class="dside"><div id="rkTeam"></div><div id="rlPays"></div><div id="rlMove"></div><div id="rkBoard"></div><div class="box rlhow"><h3>How it works</h3><p class="note" style="margin:0 0 10px">One secret pick each, ${RL.BUY} coins in. Bets close 5 minutes before the start. Call it right and you get your ${RL.BUY} back plus a share of the prize; calling the win takes everything.</p><button type="button" class="btn" style="width:100%" data-act="rl-how">See the walkthrough</button></div></aside></div></div>`;
+      <aside class="dside"><div id="rkTeam"></div><div id="rlPays"></div><div id="rlMove"></div><div id="rkBoard"></div><div class="box rlhow"><h3>How it works</h3><p class="note" style="margin:0 0 10px">One secret pick each, ${RL.BUY} coins in. Bets close 5 minutes before the start. Call it right and you get your ${RL.BUY} back plus a share of the prize; calling the win takes everything.</p><button type="button" class="btn" style="width:100%" data-act="rl-how">See the walkthrough</button><button type="button" class="btn ghost" style="width:100%;margin-top:6px" data-act="rk-news">What's new in Update 3.1</button></div></aside></div></div>`;
     window.scrollTo(0, 0);
   }
   const minute = Math.floor(now() / 30000);
