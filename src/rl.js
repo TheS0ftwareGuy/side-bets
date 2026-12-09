@@ -21,7 +21,7 @@ const RL_SHORT = ['Round 1', 'Round 2', 'Quarters', 'Semis', 'Final', 'Win it al
 // Only "Win it all" takes 100%, so something always rolls over unless someone calls the win.
 const RL_PCT = [0, 0.05, 0.15, 0.25, 0.5, 1];
 const RL_PRIOR = [0.3, 0.25, 0.2, 0.12, 0.07, 0.06];
-const RL_T = ['rl_cards', 'rl_tourneys', 'rl_picks', 'rl_reports'];
+const RL_T = ['rl_cards', 'rl_tourneys', 'rl_picks', 'rl_reports', 'rl_bets', 'rl_bounties'];
 
 // ---------- time of day, everywhere ----------
 const partOfDay = (h = new Date().getHours()) => h < 5 ? 'night' : h < 12 ? 'morning' : h < 17 ? 'afternoon' : h < 21 ? 'evening' : 'night';
@@ -154,7 +154,9 @@ function rlState() {
     if (e.k === 'end') { if (C[e.x.id]) C[e.x.id].state = 'archived'; continue; }
     const t = e.x, cc = C[t.cardId], c = cc.c, res = t.res, pk = picks[t.id] || {}, rp = reps[t.id] || {};
     const users = Object.keys(pk);
-    const info = { t, id: t.id, kind: res.kind, outcome: res.outcome, at: res.at, picks: pk, reports: rp, jackBefore: cc.jack, pcts: rlPcts(c.mode, t.createdAt || t.startsAt).pct, pay: {}, bonus: {}, bounty: {}, fine: {}, net: {}, throwers: [], comeback: false, played: false, winners: [] };
+    // Update 3.1: tournaments started after it went live use the team's own record and the night's extras
+    const cx = rkCtx(t), on = !!(cx && cx.on);
+    const info = { t, id: t.id, kind: res.kind, outcome: res.outcome, at: res.at, picks: pk, reports: rp, jackBefore: cc.jack, pcts: on ? cx.pcts.pct : rlPcts(c.mode, t.createdAt || t.startsAt).pct, pay: {}, bonus: {}, vbonus: {}, bounty: {}, fine: {}, net: {}, throwers: [], comeback: false, played: false, winners: [], seed: 0, cx: on ? cx : null };
     TT[t.id] = info; cc.last = info; cc.history.push(info);
     if (cc.won) cc.won = null;
     if (res.kind === 'void' || res.kind === 'none') { info.jackAfter = cc.jack; continue; }
@@ -170,13 +172,19 @@ function rlState() {
     for (const x of info.throwers) { info.fine[x] = RL.BUY; badge(x, 'throw', res.at); }
     info.comeback = !!cc.lastPlay && (t.createdAt || t.startsAt) - cc.lastPlay >= RL.COMEBACK;
     let pot = cc.jack + users.length * RL.BUY + info.throwers.length * RL.BUY;
+    // Vinnie's money into the pot: the Friday Main Event, and his all-in nights
+    if (on) { info.seed = (cx.main ? RK.SEED : 0) + (cx.rule === 'allin' ? Math.min(RK.ALLIN, cc.jack) : 0); pot += info.seed; }
     info.pot = pot;
     const o = res.outcome, win = users.filter(u => pk[u] === o && !info.throwers.includes(u));
     info.winners = win;
     const sp = rlSplit(pot, win.length, info.pcts[o]);
     info.prize = sp.prize; info.pct = info.pcts[o]; info.cut = sp.bonus;
     // a comeback tournament: the bank matches everyone's winnings (on top, so the pot math doesn't change)
-    win.forEach(u => { info.pay[u] = sp.each; if (info.comeback && o !== 5) info.bonus[u] = sp.bonus; });
+    win.forEach(u => {
+      info.pay[u] = sp.each; if (info.comeback && o !== 5) info.bonus[u] = sp.bonus;
+      // Vinnie's bonus on a right call: the team's rank, the drought (semis and up) and double nights. Never on Win it all.
+      if (on && o !== 5 && sp.bonus > 0) { const M = Math.min(3, cx.callMult * (o >= 3 ? cx.drought : 1) * (cx.rule === 'double' ? 2 : 1)); const vb = Math.round(sp.bonus * (M - 1)); if (vb > 0) info.vbonus[u] = vb; }
+    });
     pot = sp.left;
     if (o === 5 && win.length) {
       cc.won = { kind: 'jackpot', users: win, amt: sp.each * win.length, at: res.at, tid: t.id };
@@ -191,9 +199,10 @@ function rlState() {
     }
     cc.jack = pot; info.jackAfter = pot;
     for (const u of new Set([...users, ...info.throwers])) {
-      const d = (pk[u] != null ? -RL.BUY : 0) + (info.pay[u] || 0) + (info.bonus[u] || 0) - (info.fine[u] || 0);
+      const d = (pk[u] != null ? -RL.BUY : 0) + (info.pay[u] || 0) + (info.bonus[u] || 0) + (info.vbonus[u] || 0) - (info.fine[u] || 0);
       info.net[u] = d;
-      addEv(u, { t: res.at, d, kind: 'rl', label: rlModeName(c.mode, c.size) + ': ' + (info.fine[u] ? 'caught throwing' : pk[u] == null ? '' : pk[u] === o ? 'called it' : 'missed'), tid: t.id, cid: cc.id });
+      const vin = (info.bonus[u] || 0) + (info.vbonus[u] || 0);
+      addEv(u, { t: res.at, d, kind: 'rl', label: rlModeName(c.mode, c.size) + ': ' + (info.fine[u] ? 'caught throwing' : pk[u] == null ? '' : pk[u] === o ? 'called it' : 'missed'), tid: t.id, cid: cc.id, ...(vin ? { vin } : {}) });
     }
     cc.L = res.at; cc.lastPlay = res.at; cc.played++;
     cc.since = cc.won ? 0 : cc.since + 1;
@@ -209,6 +218,7 @@ function rlState() {
   }
   const grabs = Object.values(C).filter(cc => cc.grabs);
   for (const cc of Object.values(C)) cc.bountyFor = grabs.filter(k => k !== cc).reduce((a, k) => a + k.jack, 0);
+  rkMoney(addEv, held); // Update 3.1: bets against Vinnie, bounties, rank pay and bonuses
   return (memo.rl = { C, TT, ev, held, badges, blocked, picks, reps });
 }
 
@@ -264,7 +274,7 @@ async function rlFetch() {
   if (!S.live || !supa || !S.group) return;
   const g = S.group;
   try {
-    const res = await Promise.all(RL_T.map(t => pageAll(() => supa.from(t).select('id,data').eq('group_id', g).order('id'))));
+    const res = await Promise.all(RL_T.map(t => { const q = pageAll(() => supa.from(t).select('id,data').eq('group_id', g).order('id')); return t === 'rl_bets' || t === 'rl_bounties' ? q.catch(() => Object.values(S[t] || {}).map(x => ({ id: x.id, data: x }))) : q; }));
     if (g !== S.group) return;
     RL_T.forEach((t, i) => {
       const o = {}; for (const r of res[i]) o[r.id] = docOf(t, r);

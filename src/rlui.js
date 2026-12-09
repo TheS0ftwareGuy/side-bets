@@ -6,10 +6,10 @@ const rlBadgeHTML = u => rlBadges(u).map(b => b.kind === 'throw' ? '<span class=
 const rlWho = u => `${avatar(u, 'sm')}<b>${esc(u === S.me ? 'You' : pname(u))}</b>${rlBadgeHTML(u)}`;
 const rlWonWho = w => w.users.map(u => u === S.me ? 'You' : pname(u)).join(' & ');
 const rlTourTitle = (cc, t) => `${rlTitle(cc.c.mode, cc.c.size, t.startsAt)} · ${clockStr(t.startsAt)}`;
-const rlPctNow = cc => rlPcts(cc.c.mode, now());
+const rlPctNow = cc => { const T = rkTeam(cc); return T && rkOnAt(now()) ? rkPctsFrom(T) : rlPcts(cc.c.mode, now()); };
 const rlIsComeback = (cc, t) => !!cc.lastPlay && ((t && (t.createdAt || t.startsAt)) || now()) - cc.lastPlay >= RL.COMEBACK;
 // before picks are revealed: what calling round i would add if everyone in the lineup picks and you're the only one right
-const rlEst = (cc, i, pct) => rlSplit(cc.jack + cc.c.lineup.length * RL.BUY, 1, pct[i]).bonus;
+const rlEst = (cc, i, pct, seed = 0) => rlSplit(cc.jack + seed + cc.c.lineup.length * RL.BUY, 1, pct[i]).bonus;
 const PRIZE_NOTE = `The prize is the jackpot plus the ${RL.BUY} from everyone who gets it wrong. Call it right and you get your own ${RL.BUY} back plus your round's share; if others called the same round, you split that share. Only Win it all takes everything, so the rest rolls over.`;
 
 // ---------- the card on the Markets page ----------
@@ -38,8 +38,8 @@ function rlChips(cc) {
 function rlCardHTML(cc) {
   const st = rlStatus(cc), c = cc.c;
   return `<div class="rlc${cc.dusty ? ' dusty' : ''}${cc.won && !cc.open ? ' won' : ''}${cc.grabs ? ' grabs' : ''}" data-rl="${esc(cc.id)}" tabindex="0" role="link" aria-label="${esc(rlCardMode(c) + ' jackpot, ' + rlLineupName(c))}">
-    <div class="rlc-top"><span class="rlmode">${RL_ICON(14)}${esc(rlCardMode(c))}</span>${rlChips(cc)}</div>
-    <div class="rlc-who"><span class="rlfaces">${rlFaces(c, 'sm')}</span><span class="rlnames">${esc(rlLineupName(c, 3))}</span></div>
+    <div class="rlc-top"><span class="rlmode">${RL_ICON(14)}${esc(rlCardMode(c))}</span>${rkChip(cc)}${rlChips(cc)}</div>
+    <div class="rlc-who"><span class="rlfaces">${rlFaces(c, 'sm')}</span><span class="rlnames">${esc(rlLineupName(c, 3))}</span>${(() => { const T = rkTeam(cc); return T && T.n ? `<span class="rkform mini">${rkPills(T.outs.slice(-5))}</span>` : ''; })()}</div>
     <div class="rlc-jack"><small>Jackpot</small><b class="num">${fmtC(cc.jack)}</b>${cc.bountyFor ? `<span class="rlgrab">+${fmtC(cc.bountyFor)} up for grabs</span>` : ''}</div>
     <div class="rlc-st">${st.txt}</div>${st.btn ? `<div class="rlc-act">${st.btn}</div>` : ''}</div>`;
 }
@@ -66,7 +66,7 @@ function rlLiveBannerHTML() {
     const go = mine ? (pre ? 'Good luck' : ck.got.length ? 'Enter your result' : 'Done early? Enter result') : 'Watch it';
     return `<a class="rlv" href="#rl-${esc(cc.id)}" data-start="${t.startsAt}" data-end="${end}" data-ph="${pre ? 'pre' : 'live'}" style="--f:${f.toFixed(4)}" aria-label="${esc((pre ? 'Starting soon: ' : 'Live now: ') + rlTourTitle(cc, t))}">
       <span class="rlv-fx" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><span class="rlv-ball"></span></span>
-      <span class="rlv-main"><span class="rlv-top">${tag}<span class="rlv-mode">${RL_ICON(14)}${esc(rlCardMode(c))}</span></span>
+      <span class="rlv-main"><span class="rlv-top">${tag}<span class="rlv-mode">${RL_ICON(14)}${esc(rlCardMode(c))}</span>${(() => { const cx = rkCtx(t); return cx && cx.on && (cx.rule !== 'normal' || cx.main) ? `<span class="rlv-mode rkv">${cx.main ? '🏆 Main Event' : RK_RULES[cx.rule].ic + ' ' + esc(RK_RULES[cx.rule].n)}</span>` : ''; })()}</span>
         <b class="rlv-h">${esc(rlTourTitle(cc, t))}</b>
         <span class="rlv-who"><span class="rlfaces">${rlFaces(c, 'sm')}</span><span>${esc(rlLineupName(c, 3))}</span></span></span>
       <span class="rlv-jack"><small>Jackpot on the line</small><b class="num">${fmtC(cc.jack)}</b><span>${who.length ? `+${fmtC(who.length * RL.BUY)} in buy-ins` : 'No buy-ins yet'}</span></span>
@@ -97,21 +97,25 @@ function renderRl(v) {
   if (mounted !== 'rl:' + cc.id) {
     mounted = 'rl:' + cc.id;
     v.innerHTML = `<div class="wrap"><a class="back" href="#markets">← All markets</a><div id="rlHero"></div>
-      <div class="dgrid"><div class="dmain"><div id="rlNow"></div><div id="rlHist"></div></div>
-      <aside class="dside"><div id="rlPays"></div><div id="rlMove"></div><div class="box rlhow"><h3>How it works</h3><p class="note" style="margin:0 0 10px">One secret pick each, ${RL.BUY} coins in. Bets close 5 minutes before the start. Call it right and you get your ${RL.BUY} back plus a share of the prize; calling the win takes everything.</p><button type="button" class="btn" style="width:100%" data-act="rl-how">See the walkthrough</button></div></aside></div></div>`;
+      <div class="dgrid"><div class="dmain"><div id="rlNow"></div><div id="rkTonight"></div><div id="rkThread"></div><div id="rlHist"></div></div>
+      <aside class="dside"><div id="rkTeam"></div><div id="rlPays"></div><div id="rlMove"></div><div id="rkBoard"></div><div class="box rlhow"><h3>How it works</h3><p class="note" style="margin:0 0 10px">One secret pick each, ${RL.BUY} coins in. Bets close 5 minutes before the start. Call it right and you get your ${RL.BUY} back plus a share of the prize; calling the win takes everything.</p><button type="button" class="btn" style="width:100%" data-act="rl-how">See the walkthrough</button></div></aside></div></div>`;
     window.scrollTo(0, 0);
   }
   const minute = Math.floor(now() / 30000);
-  const sig = JSON.stringify([RL_T.map(k => S.vx[k]), S.vx.players, minute, S.me]);
+  const sig = JSON.stringify([RL_T.map(k => S.vx[k]), S.vx.players, minute, S.me]), csig = sig + (S.vx.comments || 0);
   region($('#rlHero'), sig, rlHeroHTML(cc));
   region($('#rlNow'), sig, rlNowHTML(cc), () => rlMountNow(cc));
+  region($('#rkTonight'), sig, rkTonightHTML(cc), () => rkCelebrate(cc));
+  region($('#rkThread'), csig, rkThreadHTML(cc), () => { const th = $('#rkThread .fxthread'); if (th) th.scrollTop = th.scrollHeight; });
+  region($('#rkTeam'), sig, rkTeamHTML(cc));
+  region($('#rkBoard'), sig, rkBoardHTML(cc));
   region($('#rlHist'), sig, rlHistHTML(cc));
   region($('#rlPays'), sig, rlPaysHTML(cc));
   region($('#rlMove'), sig, rlMoveHTML(cc));
 }
 function rlHeroHTML(cc) {
   const c = cc.c;
-  return `<div class="rlhero${cc.dusty ? ' dusty' : ''}"><div class="rlh-l"><div class="rlc-top"><span class="rlmode">${RL_ICON(15)}${esc(rlCardMode(c))}</span>${rlChips(cc)}${cc.state !== 'active' ? `<span class="rlchip">${cc.state === 'moved' ? 'Moved' : 'Closed'}</span>` : ''}</div>
+  return `<div class="rlhero${cc.dusty ? ' dusty' : ''}"><div class="rlh-l"><div class="rlc-top"><span class="rlmode">${RL_ICON(15)}${esc(rlCardMode(c))}</span>${rkChip(cc)}${rlChips(cc)}${cc.state !== 'active' ? `<span class="rlchip">${cc.state === 'moved' ? 'Moved' : 'Closed'}</span>` : ''}</div>
     <h1 class="rlh-t">${esc(rlLineupName(c))}</h1>
     <div class="rlh-who">${(c.lineup || []).map(u => `<span class="rlperson">${rlWho(u)}</span>`).join('')}${c.randoms ? `<span class="rlperson">${rlRnd()}<b>${c.randoms === 1 ? 'Random' : c.randoms + ' randoms'}</b></span>` : ''}</div></div>
     <div class="rlh-jack"><small>${cc.state === 'moved' ? 'Moved out' : 'Jackpot'}</small><b class="num" data-count="${cc.state === 'moved' ? cc.movedAmt || 0 : cc.jack}">${fmtC(cc.state === 'moved' ? cc.movedAmt || 0 : cc.jack)}</b>
@@ -161,17 +165,17 @@ const rlChosenAt = root => {
   return +el.dataset.at;
 };
 function rlOpenHTML(cc, t) {
-  const mine = rlIn(cc), my = rlMyPick(t), pct = rlPcts(cc.c.mode, t.createdAt || t.startsAt).pct, cb = rlIsComeback(cc, t);
+  const mine = rlIn(cc), my = rlMyPick(t), pct = rkPctFor(cc, t), cb = rlIsComeback(cc, t), seed = rkSeedOf(cc, rkCtx(t));
   return `<div class="box rlnow rlopen"><div class="rlnh"><div><span class="gd-kick">Picks are open</span><h3>${esc(rlTourTitle(cc, t))}</h3></div><div class="rlclock"><small>Bets close in</small><b class="cd num" data-until="${t.startsAt - RL.CLOSE}">${until(t.startsAt - RL.CLOSE)}</b></div></div>
     ${cb ? '<p class="rlnote back">Comeback tournament: whatever you win this time, the bank matches it (Win it all excluded).</p>' : ''}
-    <div class="rlpicks${mine ? '' : ' ro'}">${RL_ROUNDS.map((l, i) => `<button type="button" class="rlpick${i === 5 ? ' jp' : ''}" data-act="rl-pick" data-tid="${esc(t.id)}" data-p="${i}" aria-pressed="${my === i}" ${mine ? '' : 'disabled'}><span>${l}</span><b class="num">${i === 0 ? 'Money back' : '≈ +' + fmtC(rlEst(cc, i, pct) * (cb && i !== 5 ? 2 : 1))}</b><small>${i === 0 ? `your ${RL.BUY}, nothing extra` : i === 5 ? 'your 100 back + the whole prize' : `100 back + ${pctStr(pct[i])} of the prize`}</small></button>`).join('')}</div>
+    <div class="rlpicks${mine ? '' : ' ro'}">${RL_ROUNDS.map((l, i) => `<button type="button" class="rlpick${i === 5 ? ' jp' : ''}" data-act="rl-pick" data-tid="${esc(t.id)}" data-p="${i}" aria-pressed="${my === i}" ${mine ? '' : 'disabled'}><span>${l}</span><b class="num">${i === 0 ? 'Money back' : '≈ +' + fmtC(rlEst(cc, i, pct, seed) * (cb && i !== 5 ? 2 : 1))}</b><small>${i === 0 ? `your ${RL.BUY}, nothing extra` : i === 5 ? 'your 100 back + the whole prize' : `100 back + ${pctStr(pct[i])} of the prize`}</small></button>`).join('')}</div>
     <p class="fhint">${PRIZE_NOTE} The ≈ amounts assume everyone picks and you're the only one right.</p>
     <p class="note" style="margin:12px 0 0">${mine ? (my == null ? `Pick one. It costs ${RL.BUY} coins and stays hidden until bets close.` : `You picked <b>${esc(RL_ROUNDS[my])}</b>. You can change it until bets close. <button type="button" class="lnk" data-act="rl-unpick" data-tid="${esc(t.id)}">Take my pick back</button>`) : `Only ${esc(rlLineupName(cc.c))} can pick. Everyone's picks show up when bets close.`}</p>
     ${mine ? `<div class="rlfoot"><span class="muted">Everyone's picks are revealed together at ${clockStr(t.startsAt - RL.CLOSE)}.</span><button type="button" class="lnk danger" data-act="rl-cancel" data-tid="${esc(t.id)}">Call it off</button></div>` : ''}</div>`;
 }
 function rlRevealGrid(t, cc, info) {
   const pk = rlState().picks[t.id] || {}, seen = ls.get('rlrev:' + t.id, 0);
-  const pct = rlPcts(cc.c.mode, t.createdAt || t.startsAt).pct, pot = cc.jack + Object.keys(pk).length * RL.BUY, cb = rlIsComeback(cc, t);
+  const pct = rkPctFor(cc, t), pot = cc.jack + rkSeedOf(cc, rkCtx(t)) + Object.keys(pk).length * RL.BUY, cb = rlIsComeback(cc, t);
   const ifEnds = i => { const n = Object.keys(pk).filter(u => pk[u] === i).length; if (!n) return 'rolls over'; if (i === 0) return 'money back'; const b = rlSplit(pot, n, pct[i]).bonus * (cb && i !== 5 ? 2 : 1); return `+${fmtC(b)}${n > 1 ? ' each' : ''}`; };
   const anim = !seen && !t.res;
   if (anim) ls.set('rlrev:' + t.id, now());
@@ -209,12 +213,12 @@ function rlLastHTML(cc, info) {
   if (info.kind === 'stalemate') { const r = t.res; return `<div class="box rlnow"><h3>🫠 Called off</h3><p class="muted" style="margin:0">${esc(pname(r.caller))} said ${esc(pname(r.accused))} threw, and ${esc(pname(r.accused))} said no. Everyone got their ${RL.BUY} back, and both are on a 2v2 timeout until ${esc(dayClock(r.at + RL.TIMEOUT))}.</p></div>`; }
   for (const u of us) {
     const p = info.picks[u], hit = p === info.outcome && !info.throwers.includes(u), d = info.net[u] || 0;
-    rows.push(`<div class="rlrow${hit ? ' hit' : ''}"><span class="rlperson">${rlWho(u)}</span><span class="rlp">${p == null ? 'no pick' : esc(RL_SHORT[p])}${info.throwers.includes(u) ? ' · <b class="dn">caught throwing</b>' : ''}</span><b class="num ${d > 0 ? 'up' : d < 0 ? 'dn' : ''}">${sgn(d)}${info.bonus[u] ? ' <small>incl. comeback</small>' : ''}</b></div>`);
+    rows.push(`<div class="rlrow${hit ? ' hit' : ''}"><span class="rlperson">${rlWho(u)}</span><span class="rlp">${p == null ? 'no pick' : esc(RL_SHORT[p])}${info.throwers.includes(u) ? ' · <b class="dn">caught throwing</b>' : ''}</span><b class="num ${d > 0 ? 'up' : d < 0 ? 'dn' : ''}">${sgn(d)}${info.bonus[u] ? ' <small>incl. comeback</small>' : ''}${info.vbonus[u] ? ` <small>incl. ${fmtC(info.vbonus[u])} from Vinnie</small>` : ''}</b></div>`);
     if (info.bounty[u]) rows.push(`<div class="rlrow hit"><span class="rlperson">${rlWho(u)}</span><span class="rlp">up-for-grabs bounty</span><b class="num up">+${fmtC(info.bounty[u])}</b></div>`);
   }
   const rolled = info.jackAfter, o = info.outcome, nw = info.winners.length, wrong = Object.keys(info.picks).length - nw;
   const names = info.winners.map(u => u === S.me ? 'you' : pname(u)).join(' & ');
-  const math = `Pot ${fmtC(info.pot)}: jackpot ${fmtC(info.jackBefore)} + ${Object.keys(info.picks).length} × ${RL.BUY}${info.throwers.length ? ' + ' + fmtC(info.throwers.length * RL.BUY) + ' in fines' : ''}. `
+  const math = `Pot ${fmtC(info.pot)}: jackpot ${fmtC(info.jackBefore)} + ${Object.keys(info.picks).length} × ${RL.BUY}${info.throwers.length ? ' + ' + fmtC(info.throwers.length * RL.BUY) + ' in fines' : ''}${info.seed ? ' + ' + fmtC(info.seed) + ' from Vinnie' : ''}. `
     + (!nw ? `Nobody called ${RL_ROUNDS[o].toLowerCase()}, so it all rolled over.`
       : o === 0 ? `Round 1 is money back, so ${esc(names)} got ${nw > 1 ? 'their' : 'the'} ${RL.BUY} back and the rest rolled over.`
       : `The prize was ${fmtC(info.prize)} (jackpot + ${wrong} wrong ${wrong === 1 ? 'pick' : 'picks'}${info.throwers.length ? ' + fines' : ''}). ${esc(RL_ROUNDS[o])} pays ${o === 5 ? 'the whole prize' : pctStr(info.pct) + ' of it'}${nw > 1 ? `, split ${nw} ways` : ''}: ${esc(names)} got ${RL.BUY} back + ${fmtC(info.cut)}${nw > 1 ? ' each' : ''}${Object.keys(info.bonus).length ? ', and the bank matched it for the comeback' : ''}.`);
@@ -458,6 +462,7 @@ function popups() {
   if (now() - popTry < 1500) return;
   popTry = now();
   if (!guideSeen()) setTimeout(() => { if (!document.querySelector('.scrim') && !guideSeen()) openGuide(0); }, 700);
+  else if (!prefSeen('news:u31')) setTimeout(() => { if (!document.querySelector('.scrim') && !document.querySelector('.news') && !prefSeen('news:u31')) rkNews(); }, 900);
   else if (!prefSeen('news:u3')) setTimeout(() => { if (!document.querySelector('.scrim') && !document.querySelector('.news') && !prefSeen('news:u3')) fxNews(); }, 900);
   else if (!prefSeen('news:u21')) setTimeout(() => { if (!document.querySelector('.scrim') && !document.querySelector('.news') && !prefSeen('news:u21')) poolNews(); }, 900);
   else if (!prefSeen('news:u2')) setTimeout(() => { if (!document.querySelector('.scrim') && !document.querySelector('.news') && !prefSeen('news:u2')) rlNews(); }, 900);

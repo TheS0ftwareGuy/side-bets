@@ -339,7 +339,7 @@ const fxRxBar = m => `<div class="fxreact" role="group" aria-label="React to ${e
 const fxRxLast = {};
 function fxBurst(mid, e, u, n = 1) {
   if (reduced()) return;
-  const tgt = document.querySelector(`.fxvw[data-fx="${CSS.escape(mid)}"] .fxv`) || (route.v === 'fx' && route.id === mid ? $('#fxSb .fxsb') : null);
+  const tgt = mid.startsWith('rl:') ? document.querySelector(`[data-rlrx="${CSS.escape(mid.slice(3))}"]`) : document.querySelector(`.fxvw[data-fx="${CSS.escape(mid)}"] .fxv`) || (route.v === 'fx' && route.id === mid ? $('#fxSb .fxsb') : null);
   if (!tgt) return;
   const r = tgt.getBoundingClientRect(); if (r.bottom < 0 || r.top > innerHeight) return;
   if (document.querySelectorAll('.fxfly').length > 40) return;
@@ -355,7 +355,8 @@ function fxBurst(mid, e, u, n = 1) {
   }
 }
 function fxRxGot(p) {
-  if (!p || !FX_REACTS.includes(p.e) || !P(p.u) || !fxM(p.m)) return;
+  if (!p || !P(p.u) || typeof p.m !== 'string') return;
+  if (p.m.startsWith('rl:') ? !(RK_REACTS.includes(p.e) && S.rl_tourneys[p.m.slice(3)]) : !(FX_REACTS.includes(p.e) && fxM(p.m))) return;
   const k = p.u + p.m; if (now() - (fxRxLast[k] || 0) < 250) return; fxRxLast[k] = now();
   fxBurst(p.m, p.e, p.u);
 }

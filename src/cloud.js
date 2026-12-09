@@ -1,5 +1,5 @@
 // ---------- website backend: Supabase auth, data, realtime, photos ----------
-const DOCS = ['markets', 'trades', 'comments', 'ious', 'seals', 'reveals', 'loans', 'rl_cards', 'rl_tourneys', 'rl_picks', 'rl_reports', 'stakes', 'fx_games', 'fx_bets', 'sv_runs', 'sv_picks', 'fx_preds'];
+const DOCS = ['markets', 'trades', 'comments', 'ious', 'seals', 'reveals', 'loans', 'rl_cards', 'rl_tourneys', 'rl_picks', 'rl_reports', 'rl_bets', 'rl_bounties', 'stakes', 'fx_games', 'fx_bets', 'sv_runs', 'sv_picks', 'fx_preds'];
 const SITE = location.origin + location.pathname;
 const CONFIGURED = /^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(SUPA_URL) && SUPA_KEY.length > 20;
 const AV_PREFIX = CONFIGURED ? SUPA_URL + '/storage/v1/object/public/avatars/' : '\u0000';
@@ -128,7 +128,7 @@ async function fetchAll() {
         const q = supa.from(t).select(t === 'markets' ? 'id,data,comment_count' : 'id,data').eq('group_id', g);
         return t === 'comments' ? q.order('created_at', { ascending: false }) : q.order('id');
       }, t === 'comments' ? 2000 : 1e6);
-      return t.startsWith('fx_') || t.startsWith('sv_') ? p.catch(() => []) : p; // Matchday tables missing or down shouldn't stop the rest loading
+      return t.startsWith('fx_') || t.startsWith('sv_') || t === 'rl_bets' || t === 'rl_bounties' ? p.catch(() => []) : p; // Matchday tables missing or down shouldn't stop the rest loading
     }),
     supa.from('forecasts').select('market_id,data').eq('group_id', g).eq('user_id', S.uid)
   ]);
@@ -254,7 +254,7 @@ function subscribeGroup() {
   const g = S.group;
   const ch = supa.channel('group:' + g + ':' + Math.random().toString(36).slice(2, 8));
   for (const t of ['members', ...DOCS]) ch.on('postgres_changes', { event: '*', schema: 'public', table: t, filter: 'group_id=eq.' + g }, p => onRow(t, p));
-  for (const t of ['members', 'comments', 'ious', 'forecasts', 'groups', 'rl_tourneys', 'rl_picks']) ch.on('postgres_changes', { event: 'DELETE', schema: 'public', table: t }, p => onRow(t, p));
+  for (const t of ['members', 'comments', 'ious', 'forecasts', 'groups', 'rl_tourneys', 'rl_picks', 'rl_bets', 'rl_bounties']) ch.on('postgres_changes', { event: 'DELETE', schema: 'public', table: t }, p => onRow(t, p));
   ch.on('postgres_changes', { event: '*', schema: 'public', table: 'groups', filter: 'id=eq.' + g }, p => onRow('groups', p));
   ch.on('postgres_changes', { event: '*', schema: 'public', table: 'fx_matches' }, p => onRow('fx_matches', p));
   ch.on('postgres_changes', { event: '*', schema: 'public', table: 'forecasts', filter: 'user_id=eq.' + S.uid }, p => onRow('forecasts', p));

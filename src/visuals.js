@@ -545,6 +545,60 @@
     x.font = font(600, 30); x.fillStyle = 'rgba(234,242,255,0.72)'; x.fillText(fit(x, d.url || '', W - 160), W / 2, 1712);
     return new Promise((res, rej) => cv.toBlob(b => (b ? res(b) : rej(new Error('Could not render the recap'))), 'image/png'));
   };
+  // Update 3.1: a Rocket League story card for rank-ups and record nights
+  SB.rlStory = async d => {
+    const W = 1080, H = 1920, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    const x = cv.getContext('2d'), col = d.color || '#5b8cff';
+    const hexA = (c, a) => { const m = /^#?([0-9a-f]{6})$/i.exec(c || ''); if (!m) return `rgba(91,140,255,${a})`; const n = parseInt(m[1], 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; };
+    const g = x.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#070b18'); g.addColorStop(0.55, '#0d1430'); g.addColorStop(1, '#06091a');
+    x.fillStyle = g; x.fillRect(0, 0, W, H);
+    const glow = (cx, cy, rad, c2) => { const rg = x.createRadialGradient(cx, cy, 0, cx, cy, rad); rg.addColorStop(0, c2); rg.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = rg; x.fillRect(0, 0, W, H); };
+    glow(W / 2, 700, 720, hexA(col, 0.5)); glow(120, 1700, 600, 'rgba(255,77,126,0.16)'); glow(980, 1500, 600, 'rgba(25,211,143,0.14)');
+    x.strokeStyle = 'rgba(255,255,255,0.05)'; x.lineWidth = 3;
+    for (let i = -H; i < W; i += 120) { x.beginPath(); x.moveTo(i, H); x.lineTo(i + H, 0); x.stroke(); }
+    // brand and kicker
+    x.textBaseline = 'middle'; x.font = font(800, 54);
+    const wS = x.measureText('Side ').width, wB = x.measureText('Bets').width, bx = (W - (84 + wS + wB)) / 2, by = 200;
+    x.fillStyle = '#19d38f'; x.beginPath(); x.arc(bx + 24, by, 22, 0, Math.PI * 2); x.fill();
+    x.fillStyle = '#ff4d7e'; x.globalAlpha = 0.92; x.beginPath(); x.arc(bx + 54, by, 22, 0, Math.PI * 2); x.fill(); x.globalAlpha = 1;
+    x.textAlign = 'left'; x.fillStyle = '#fff'; x.fillText('Side ', bx + 92, by + 2);
+    const bg2 = x.createLinearGradient(bx + 92 + wS, 0, bx + 92 + wS + wB, 0); bg2.addColorStop(0, '#5ff0b0'); bg2.addColorStop(1, '#ffd66b'); x.fillStyle = bg2; x.fillText('Bets', bx + 92 + wS, by + 2);
+    x.textAlign = 'center'; x.font = font(800, 34); x.fillStyle = '#ffd66b'; x.fillText(d.kicker || 'ROCKET LEAGUE', W / 2, 270);
+    // the emblem: a shield in the rank colour with chevrons for the tier
+    const cx = W / 2, cy = 640, R = 250;
+    x.save(); x.shadowColor = hexA(col, 0.8); x.shadowBlur = 80;
+    x.beginPath(); x.moveTo(cx, cy - R); x.lineTo(cx + R * 0.86, cy - R * 0.5); x.lineTo(cx + R * 0.86, cy + R * 0.35); x.lineTo(cx, cy + R); x.lineTo(cx - R * 0.86, cy + R * 0.35); x.lineTo(cx - R * 0.86, cy - R * 0.5); x.closePath();
+    const eg = x.createLinearGradient(0, cy - R, 0, cy + R); eg.addColorStop(0, '#ffffff'); eg.addColorStop(0.18, col); eg.addColorStop(1, hexA(col, 0.55));
+    x.fillStyle = eg; x.fill(); x.restore();
+    x.lineWidth = 10; x.strokeStyle = 'rgba(255,255,255,0.85)'; x.stroke();
+    const chev = Math.max(1, Math.min(4, (d.tier ?? 0) + 1));
+    x.strokeStyle = '#fff'; x.lineWidth = 26; x.lineCap = 'round'; x.lineJoin = 'round';
+    for (let i = 0; i < Math.min(chev, 3); i++) { const yy = cy + 80 - i * 70; x.beginPath(); x.moveTo(cx - 110, yy); x.lineTo(cx, yy - 60); x.lineTo(cx + 110, yy); x.stroke(); }
+    if ((d.tier ?? 0) >= 4) { x.fillStyle = '#fff'; x.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, rr2 = i % 2 ? 26 : 60; x.lineTo(cx + Math.cos(a) * rr2, cy - 150 + Math.sin(a) * rr2); } x.closePath(); x.fill(); }
+    x.font = font(900, 96); x.fillStyle = '#fff'; x.shadowColor = hexA(col, 0.7); x.shadowBlur = 30; x.fillText(fit(x, d.title || '', W - 120), W / 2, 1010); x.shadowBlur = 0;
+    x.font = font(700, 40); x.fillStyle = 'rgba(234,242,255,0.8)'; x.fillText(fit(x, d.sub || '', W - 160), W / 2, 1080);
+    // the numbers
+    const rows = (d.rows || []).slice(0, 3); let y = 1150;
+    for (const r of rows) {
+      rr(x, 90, y, W - 180, 92, 32); x.fillStyle = 'rgba(255,255,255,0.07)'; x.fill();
+      x.textAlign = 'left'; x.font = font(700, 34); x.fillStyle = 'rgba(234,242,255,0.75)'; x.fillText(fit(x, r.k || '', 520), 136, y + 47);
+      x.textAlign = 'right'; x.font = font(900, 42); x.fillStyle = r.c || '#fff'; x.fillText(fit(x, r.v || '', 360), W - 136, y + 47);
+      y += 108;
+    }
+    // Vinnie's take
+    const vin = d.vinnie ? await loadImg('data:image/svg+xml;charset=utf-8,' + encodeURIComponent(d.vinnie)) : null;
+    const vy = Math.max(y + 20, 1480);
+    if (vin) x.drawImage(vin, 70, vy, 200, 217);
+    rr(x, 300, vy + 14, W - 360, 170, 36); x.fillStyle = '#fff'; x.fill();
+    x.beginPath(); x.moveTo(302, vy + 130); x.lineTo(262, vy + 160); x.lineTo(330, vy + 150); x.closePath(); x.fill();
+    x.textAlign = 'left'; x.fillStyle = '#0d1430'; x.font = font(700, 34);
+    const words = String(d.quote || '').split(' '); let line = '', ly = vy + 70;
+    for (const wd of words) { const t = line ? line + ' ' + wd : wd; if (x.measureText(t).width > W - 430 && line) { x.fillText(line, 340, ly); ly += 44; line = wd; if (ly > vy + 160) break; } else line = t; }
+    if (ly <= vy + 160) x.fillText(line, 340, ly);
+    x.textAlign = 'center'; x.font = font(800, 46); x.fillStyle = '#fff'; x.fillText(fit(x, d.cta || 'Bet the next one with us.', W - 140), W / 2, 1790);
+    x.font = font(600, 30); x.fillStyle = 'rgba(234,242,255,0.72)'; x.fillText(fit(x, d.url || '', W - 160), W / 2, 1842);
+    return new Promise((res, rej) => cv.toBlob(b => (b ? res(b) : rej(new Error('Could not render the story'))), 'image/png'));
+  };
   SB.story = async (d, o = {}) => {
     const slip = o.card || await SB.slip(d, 2, true, false);
     const W = 1080, H = 1920, cv = document.createElement('canvas'); cv.width = W; cv.height = H;

@@ -43,8 +43,8 @@ function merge(a, b) {
 }
 
 // ---------- state ----------
-const S = { me: null, realMe: null, as: null, booting: true, loaded: false, live: false, ready: false, slow: false, readOnly: false, players: {}, markets: {}, trades: {}, comments: {}, ious: {}, seals: {}, reveals: {}, loans: {}, rl_cards: {}, rl_tourneys: {}, rl_picks: {}, rl_reports: {}, stakes: {}, fx_games: {}, fx_bets: {}, fx_matches: {}, sv_runs: {}, sv_picks: {}, fx_preds: {}, myFc: {} };
-const COLS = ['players', 'markets', 'trades', 'comments', 'ious', 'seals', 'reveals', 'loans', 'rl_cards', 'rl_tourneys', 'rl_picks', 'rl_reports', 'stakes', 'fx_games', 'fx_bets', 'sv_runs', 'sv_picks', 'fx_preds'];
+const S = { me: null, realMe: null, as: null, booting: true, loaded: false, live: false, ready: false, slow: false, readOnly: false, players: {}, markets: {}, trades: {}, comments: {}, ious: {}, seals: {}, reveals: {}, loans: {}, rl_cards: {}, rl_tourneys: {}, rl_picks: {}, rl_reports: {}, rl_bets: {}, rl_bounties: {}, stakes: {}, fx_games: {}, fx_bets: {}, fx_matches: {}, sv_runs: {}, sv_picks: {}, fx_preds: {}, myFc: {} };
+const COLS = ['players', 'markets', 'trades', 'comments', 'ious', 'seals', 'reveals', 'loans', 'rl_cards', 'rl_tourneys', 'rl_picks', 'rl_reports', 'rl_bets', 'rl_bounties', 'stakes', 'fx_games', 'fx_bets', 'sv_runs', 'sv_picks', 'fx_preds'];
 // coin economy
 const WEEK = 7 * DAY, ALLOW = 100, LOAN = 500, LOAN_OWE = 550, BROKE = 50;
 const MON0 = Date.UTC(1970, 0, 5, 5); // a Monday, 05:00 UTC = midnight in Toronto (EST)
@@ -62,7 +62,7 @@ const pname = id => P(id)?.name || profiles[id]?.name || (id === S.me ? 'You' : 
 const pcolor = id => okColor(P(id)?.color) || okColor(profiles[id]?.color) || '#8a94a3';
 const initials = n => (n || '?').trim().split(/\s+/).map(w => [...w][0] || '').slice(0, 2).join('').toUpperCase();
 const avUrl = id => { const u = P(id) && P(id).avatar; return u && (u.startsWith(AV_PREFIX) || /^data:image\/(jpeg|png|webp);base64,/.test(u)) ? u : ''; };
-const avatar = (id, cls = '') => { const u = avUrl(id); return `<span class="av ${cls}${u ? ' pic' : ''}" style="background:${pcolor(id)}" title="${esc(pname(id))}">${u ? `<img src="${esc(u)}" alt="" loading="lazy" decoding="async" draggable="false">` : esc(initials(pname(id)))}</span>`; };
+const avatar = (id, cls = '') => { const u = avUrl(id), rk = typeof rkRingTier === 'function' ? rkRingTier(id) : -1; return `<span class="av ${cls}${u ? ' pic' : ''}${rk >= 1 ? ' rkr' : ''}" style="background:${pcolor(id)}${rk >= 1 ? ';--rk:' + RK_TIERS[rk].c : ''}" title="${esc(pname(id))}${rk >= 1 ? ' · ' + RK_TIERS[rk].n : ''}">${u ? `<img src="${esc(u)}" alt="" loading="lazy" decoding="async" draggable="false">` : esc(initials(pname(id)))}</span>`; };
 const mlist = () => memo.ml || (memo.ml = Object.values(S.markets).filter(m => m && m.title));
 // trades and comments grouped by market, built once per render so 50 people and thousands of bets stay quick
 const tradeIdx = () => memo.ti || (memo.ti = (() => { const o = {}; for (const t of Object.values(S.trades)) if (t && t.marketId) (o[t.marketId] = o[t.marketId] || []).push(t); return o; })());
@@ -379,7 +379,10 @@ const ACH = [
   ['bailout', 'Bailed out', 'Went broke and took a loan from the bank', s => s.loaned > 0],
   ['experts', 'Beat the experts', 'Win a Matchday bet the bookies gave under 25%', s => s.seq.some(x => x.won && x.t.fx && x.t.price < 25)],
   ['nostra', 'Nostradamus', 'Call the exact final score in the score predictor', s => fxExactHits(s.u) > 0],
-  ['standing', 'Last one standing', 'Win a Survivor jackpot', s => svRuns().some(r => r.result && r.result.kind !== 'rollover' && (r.result.winners || []).includes(s.u))]
+  ['standing', 'Last one standing', 'Win a Survivor jackpot', s => svRuns().some(r => r.result && r.result.kind !== 'rollover' && (r.result.winners || []).includes(s.u))],
+  ['promoted', 'Promoted', 'Rank up a Rocket League team you play on', s => Object.values(rkTeams().teams).some(T => T.lineup.includes(s.u) && T.nights.some(N => N.rankUp))],
+  ['diamond', 'Diamond hands', 'Play on a Rocket League team that reaches Diamond', s => Object.values(rkTeams().teams).some(T => T.lineup.includes(s.u) && Math.max(-1, ...Object.values(T.peaks)) >= 4)],
+  ['vault', 'Robbed the vault', 'Win a bet against Vinnie at 5× or more', s => (rlState().ev[s.u] || []).some(e => e.vin > 0 && e.label && e.label.startsWith('Bet vs Vinnie') && (() => { const t = S.rl_tourneys[e.tid], b = t && S.rl_bets[t.id + '--' + s.u], cx = t && rkCtx(t); return !!(b && cx && rkBetOdds(cx, b) >= 5); })())]
 ];
 const unlocked = u => { const s = stats(u); return ACH.filter(a => { try { return a[3](s); } catch (e) { return false; } }).map(a => a[0]); };
 

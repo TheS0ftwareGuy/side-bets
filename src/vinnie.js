@@ -131,7 +131,8 @@ function vOnBet(m, bet) {
 
 // ---------- the mood card on Matchday: his month, the Most Wanted, and today's boost ----------
 function vMonth() {
-  const ms = monthStart(), b = fxBank(ms);
+  const ms = monthStart(), b = { ...fxBank(ms) };
+  if (typeof rkBankSince === 'function') { const r = rkBankSince(ms); b.net += r.kept - r.paid; b.paid += r.paid; b.took += r.kept; b.by = { ...b.by }; for (const [u, n] of Object.entries(r.by)) b.by[u] = (b.by[u] || 0) + n; }
   const top = Object.entries(b.by).sort((a, b2) => b2[1] - a[1])[0];
   return { ...b, wanted: top && top[1] > 0 ? { u: top[0], n: top[1] } : null };
 }

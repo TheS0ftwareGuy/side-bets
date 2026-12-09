@@ -101,6 +101,9 @@ function chgHTML(m, oid) {
   return `<div class="cchg ${d > 0 ? 'up' : 'dn'}">${d > 0 ? '▲' : '▼'} ${Math.abs(d)} since last move</div>`;
 }
 const GLYPH = {
+  promoted: '<path d="M6 14l6-5 6 5M6 19l6-5 6 5M12 3.5l1.2 2.4 2.6.4-1.9 1.8.5 2.6L12 9.5l-2.4 1.2.5-2.6-1.9-1.8 2.6-.4z" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
+  diamond: '<path d="M7 4h10l3.5 5L12 20.5 3.5 9zM3.5 9h17M9.5 4 8 9l4 11.5M14.5 4 16 9l-4 11.5" stroke-width="1.9" stroke-linejoin="round"/>',
+  vault: '<rect x="3.5" y="4" width="17" height="15" rx="2.5" stroke-width="2"/><circle cx="12" cy="11.5" r="3.6" stroke-width="2"/><path d="M12 8v1.2M12 13.8V15M8.4 11.5h1.2M14.4 11.5h1.2M6.5 19v2M17.5 19v2" stroke-width="2" stroke-linecap="round"/>',
   experts: '<path d="M9 18.5h6M10 21h4M12 3.2a5.6 5.6 0 0 0-3.4 10c.9.7 1.4 1.6 1.4 2.6h4c0-1 .5-1.9 1.4-2.6A5.6 5.6 0 0 0 12 3.2z" stroke-width="2" stroke-linejoin="round"/>',
   nostra: '<circle cx="12" cy="10.5" r="6.2" stroke-width="2"/><path d="M7.5 20h9M9 17.6l-1 2.4M15 17.6l1 2.4" stroke-width="2" stroke-linecap="round"/><path d="M9.6 8.2a3 3 0 0 1 2.6-1.6" stroke-width="1.8" stroke-linecap="round"/>',
   standing: '<path d="M8 4h8v5a4 4 0 0 1-8 0zM8 6H5.5a2.5 2.5 0 0 0 2.6 3.6M16 6h2.5a2.5 2.5 0 0 1-2.6 3.6M12 13v3.5M8.5 20h7l-1-3.5h-5z" stroke-width="2" stroke-linejoin="round"/>',
@@ -1612,12 +1615,23 @@ function loadDemo() {
     'rl-maya': { id: 'rl-maya', mode: 'extra', size: 3, lineup: [J, MY].sort(), randoms: 1, buyIn: 100, createdBy: MY, createdAt: d(40), status: 'active' }
   };
   S.rl_tourneys = {}; S.rl_picks = {}; S.rl_reports = {};
-  rt('rlt-a', 'rl-squad', d(9), { kind: 'agree', outcome: 1 }, { [Y]: 3, [J]: 1, [MY]: 5 });
-  rt('rlt-b', 'rl-squad', d(5), { kind: 'agree', outcome: 2 }, { [Y]: 2, [J]: 0, [MY]: 4 });
+  // Update 3.1: the squad has three weeks of nights, so its rank and Vinnie's prices come from its record
+  S.rl_cards['rl-squad'].createdAt = d(26);
+  const sq = [1, 0, 2, 1, 0, 1, 3, 0, 1, 2, 1, 0, 2, 1, 2, 3];
+  sq.forEach((o, i) => rt('rlt-s' + i, 'rl-squad', d(25 - i * 1.5) - 2 * 3600000, { kind: 'agree', outcome: o }, { [Y]: (o + i) % 4, [J]: o, [MY]: (i % 3) + 1 }));
   const nx = rlUpcoming('3v3').find(x => x.at - RL.CLOSE > n + 15 * 60000) || { at: n + 3 * 3600000 };
   rt('rlt-c', 'rl-squad', nx.at, null, { [J]: 4 });
-  rt('rlt-d', 'rl-duo', d(12), { kind: 'agree', outcome: 0 }, { [Y]: 2, [J]: 4 });
+  S.rl_tourneys['rlt-c'].createdAt = n - 2 * 3600000;
+  [0, 1, 0, 0, 2, 1].forEach((o, i) => rt('rlt-d' + i, 'rl-duo', d(24 - i * 2), { kind: 'agree', outcome: o }, { [Y]: 2, [J]: (o + 1) % 6 }));
   rt('rlt-e', 'rl-maya', d(35), { kind: 'agree', outcome: 3 }, { [J]: 1, [MY]: 2 });
+  S.rl_bets = {}; S.rl_bounties = {};
+  const bet = (tid, u, kind, pick, amount) => { S.rl_bets[tid + '--' + u] = { id: tid + '--' + u, tourneyId: tid, member: u, kind, pick, amount, at: S.rl_tourneys[tid].startsAt - 3 * 3600000 }; };
+  bet('rlt-s15', SM, 'x', 1, 150); bet('rlt-s15', AV, 'up', 2, 80); bet('rlt-s14', SM, 'up', 3, 60); bet('rlt-s13', AV, 'x', 0, 100);
+  bet('rlt-c', SM, 'x', 3, 120); bet('rlt-c', AV, 'up', 2, 75); bet('rlt-c', J, 'up', 3, 50);
+  S.rl_bounties['rlt-c--' + AV] = { id: 'rlt-c--' + AV, tourneyId: 'rlt-c', member: AV, target: 3, amount: 90, at: n - 3600000 };
+  S.rl_bounties['rlt-s15--' + SM] = { id: 'rlt-s15--' + SM, tourneyId: 'rlt-s15', member: SM, target: 2, amount: 60, at: d(3) };
+  S.comments['rlc-1'] = { id: 'rlc-1', rlt: 'rlt-s15', by: SM, text: 'SEMIS?? who are you people', at: S.rl_tourneys['rlt-s15'].startsAt + 40 * 60000, react: { '🔥': [AV, J] } };
+  S.comments['rlc-2'] = { id: 'rlc-2', rlt: 'rlt-c', by: AV, text: '90 coins says you finally make semis tonight. Prove me right', at: n - 3600000, react: {} };
   mounted = null; render();
 }
 
