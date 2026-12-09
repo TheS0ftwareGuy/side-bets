@@ -119,3 +119,34 @@ begin
     end;
   end loop;
 end $$;
+
+-- ---------------------------------------------------------------------------
+-- Tournaments set up before Update 3.1 went live can switch to the ranked rules:
+-- everyone in the lineup says yes before bets close. Safe to re-run.
+-- ---------------------------------------------------------------------------
+create or replace function public.rl_rank_vote(p_tid text, p_by text, p_yes boolean) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare t rl_tourneys; c rl_cards; yes jsonb; req text[];
+begin
+  select * into t from rl_tourneys where id = p_tid for update;
+  if not found then raise exception 'That tournament is gone.'; end if;
+  select * into c from rl_cards where id = t.card_id;
+  if not public.can_act_as(t.group_id, p_by) or not (p_by = any(c.lineup)) then raise exception 'Only the players in this lineup can do that.'; end if;
+  if t.resolved or now() >= t.close_at then raise exception 'Bets already closed, so it can''t change now.'; end if;
+  if coalesce((t.data ->> 'ranked')::boolean, false) then return jsonb_build_object('ranked', true); end if;
+  yes := coalesce(t.data -> 'rankYes', '[]'::jsonb);
+  if p_yes then
+    if not (yes ? p_by) then yes := yes || to_jsonb(p_by); end if;
+  else
+    yes := (select coalesce(jsonb_agg(x), '[]'::jsonb) from jsonb_array_elements_text(yes) x where x <> p_by);
+  end if;
+  req := public.rl_required(c);
+  if not exists (select 1 from unnest(req) x where not (yes ? x)) then
+    update rl_tourneys set data = (data - 'rankYes') || jsonb_build_object('ranked', true, 'rankedAt', public.rl_now_ms()), updated_at = now() where id = t.id;
+    return jsonb_build_object('ranked', true);
+  end if;
+  update rl_tourneys set data = jsonb_set(data, '{rankYes}', yes), updated_at = now() where id = t.id;
+  return jsonb_build_object('ranked', false, 'yes', yes);
+end $$;
+revoke execute on function public.rl_rank_vote(text, text, boolean) from public, anon;
+grant execute on function public.rl_rank_vote(text, text, boolean) to authenticated;
